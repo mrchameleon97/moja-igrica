@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<title>Krila sumraka</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Krila">
+<meta name="theme-color" content="#120c1c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+	:root { --gold: #ffcf8a; --ink: #fff8ee; }
+	* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+	html, body { margin: 0; height: 100%; overflow: hidden; background: #120c1c; color: var(--ink);
+		font-family: -apple-system, "SF Pro Display", system-ui, sans-serif; -webkit-user-select: none; user-select: none;
+		-webkit-touch-callout: none; overscroll-behavior: none; touch-action: none; }
+	#app canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+	#touch { position: fixed; inset: 0; z-index: 2; }
+	.hidden { display: none !important; }
+
+	/* joystick */
+	#stick { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity .15s; }
+	#stick.on { opacity: 1; }
+	#stick .ring { position: absolute; width: 150px; height: 150px; left: -75px; top: -75px; border-radius: 50%;
+		border: 1.5px solid rgba(255,230,190,.35); background: radial-gradient(circle, rgba(255,210,150,.08), rgba(255,210,150,0) 70%); }
+	#knob { position: absolute; left: 0; top: 0; }
+	#knob::after { content: ""; position: absolute; width: 46px; height: 46px; left: -23px; top: -23px; border-radius: 50%;
+		background: radial-gradient(circle at 40% 35%, rgba(255,240,215,.9), rgba(255,190,120,.55)); box-shadow: 0 0 24px rgba(255,180,100,.6); }
+
+	/* HUD */
+	#hud { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+	.top { position: absolute; left: 0; right: 0; top: max(14px, env(safe-area-inset-top)); display: flex; justify-content: center; }
+	.panel { display: flex; align-items: center; gap: 16px; padding: 9px 18px; border-radius: 999px;
+		background: rgba(20, 12, 30, .32); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4);
+		border: 1px solid rgba(255,230,200,.16); box-shadow: 0 8px 30px rgba(0,0,0,.18); }
+	.score { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 34px; text-align: center; text-shadow: 0 0 18px rgba(255,190,110,.7); }
+	.label { font-size: 10px; letter-spacing: .18em; text-transform: uppercase; opacity: .7; }
+	.timer { width: min(36vw, 220px); }
+	.bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.14); overflow: hidden; margin-top: 4px; }
+	#timerFill { height: 100%; width: 100%; transform-origin: left; background: linear-gradient(90deg, #ff9d4d, #ffe2a6); box-shadow: 0 0 12px #ffb36b; }
+	#timerFill.low { background: linear-gradient(90deg, #ff4d4d, #ff9d6b); animation: blink .5s infinite alternate; }
+	@keyframes blink { to { opacity: .45; } }
+	#timerText { font-variant-numeric: tabular-nums; font-size: 12px; opacity: .85; }
+	#scorePop { position: absolute; top: calc(max(14px, env(safe-area-inset-top)) + 64px); left: 50%; transform: translateX(-50%);
+		font-weight: 700; font-size: 18px; color: var(--gold); opacity: 0; text-shadow: 0 0 14px rgba(255,170,80,.9); white-space: nowrap; }
+	#scorePop.pop { animation: pop 1.1s ease-out; }
+	@keyframes pop { 0% { opacity: 0; transform: translate(-50%, 10px) scale(.8); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.15); }
+		70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -14px) scale(1); } }
+	#pauseBtn { position: absolute; right: max(14px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top)); pointer-events: auto;
+		width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255,230,200,.2); background: rgba(20,12,30,.32);
+		-webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); color: var(--ink); font-size: 14px; letter-spacing: 1px; }
+	#arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: opacity .2s; }
+	#arrow::before { content: ""; position: absolute; left: -16px; top: -14px; width: 0; height: 0;
+		border-top: 14px solid transparent; border-bottom: 14px solid transparent; border-left: 30px solid var(--gold);
+		filter: drop-shadow(0 0 10px rgba(255,170,80,.9)); }
+	#marker { position: absolute; left: 0; top: 0; transition: opacity .25s; }
+	#markerDist { position: absolute; transform: translate(-50%, 26px); font-size: 12px; font-weight: 600; color: var(--gold);
+		text-shadow: 0 0 8px rgba(0,0,0,.6); white-space: nowrap; }
+
+	/* ekrani */
+	.screen { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center;
+		text-align: center; padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom); }
+	#menu { background: radial-gradient(ellipse at 50% 60%, rgba(18,10,30,0) 0%, rgba(18,10,30,.55) 100%); }
+	h1 { font-weight: 200; font-size: clamp(30px, min(10vw, 12vh), 84px); letter-spacing: .12em; margin: 0; line-height: 1;
+		background: linear-gradient(180deg, #fff6e6 20%, #ffc27a 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+		filter: drop-shadow(0 4px 30px rgba(255,160,80,.45)); text-transform: uppercase; }
+	.sub { margin: min(14px, 2.5vh) 0 min(28px, 5vh); opacity: .85; font-size: 15px; line-height: 1.5; max-width: 460px; }
+	.btn { pointer-events: auto; border: 0; border-radius: 999px; padding: min(16px, 3vh) 44px; font-size: 18px; font-weight: 600; letter-spacing: .06em;
+		color: #2a1608; background: linear-gradient(180deg, #ffe7bd, #ffb867); box-shadow: 0 10px 40px rgba(255,150,60,.45), inset 0 1px 0 rgba(255,255,255,.7); }
+	.btn:active { transform: scale(.97); }
+	.hint { margin-top: min(22px, 4vh); font-size: 12.5px; opacity: .7; line-height: 1.6; }
+	.opt { margin-top: min(16px, 3vh); font-size: 13px; opacity: .85; display: flex; gap: 8px; align-items: center; }
+	.opt input { width: 18px; height: 18px; accent-color: #ffb867; }
+	.stat { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; opacity: .7; margin-top: 8px; }
+	#over { background: rgba(18,10,30,.45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+	#over h2, #pause h2 { font-weight: 300; font-size: 38px; margin: 0 0 6px; letter-spacing: .06em; }
+	#overScore { font-size: 72px; font-weight: 700; color: var(--gold); text-shadow: 0 0 30px rgba(255,160,80,.6); line-height: 1.1; }
+	#pause { background: rgba(18,10,30,.5); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+
+	#loading { background: #120c1c; z-index: 8; }
+	#loading .bar { width: 220px; height: 3px; margin-top: 16px; }
+	#loadBar { height: 100%; width: 0; background: var(--gold); transition: width .3s; }
+	#loadText { font-size: 13px; opacity: .7; margin-top: 12px; }
+	#dbg { position: fixed; left: max(10px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); z-index: 7;
+		font: 10px ui-monospace, monospace; opacity: .45; pointer-events: none; }
+	#err { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 20; background: rgba(140,20,20,.92); color: #fff; padding: 12px;
+		border-radius: 10px; font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 45vh; overflow: auto; }
+</style>
+<script>
+	// Greške prikaži na ekranu (lakše je javiti što ne radi na mobitelu).
+	window.__showError = function ( e ) {
+
+		var el = document.getElementById( 'err' );
+		if ( ! el ) return;
+		el.classList.remove( 'hidden' );
+		el.textContent += ( e && ( e.stack || e.message ) || String( e ) ) + '\n\n';
+		if ( ! document.getElementById( 'tryGL' ) && location.search.indexOf( 'webgl' ) < 0 ) {
+
+			var a = document.createElement( 'a' );
+			a.id = 'tryGL';
+			a.href = '?webgl';
+			a.textContent = '→ Pokušaj s WebGL načinom';
+			a.style.cssText = 'display:block;color:#ffd9a0;font-weight:bold;margin-bottom:8px';
+			el.prepend( a );
+
+		}
+
+	};
+	window.addEventListener( 'error', function ( e ) { window.__showError( e.error || e.message ); } );
+	window.addEventListener( 'unhandledrejection', function ( e ) { window.__showError( e.reason ); } );
+</script>
+<script type="importmap">
+{
+	"imports": {
+		"three": "./lib/three/three.webgpu.js",
+		"three/webgpu": "./lib/three/three.webgpu.js",
+		"three/tsl": "./lib/three/three.tsl.js",
+		"three/addons/": "./lib/addons/"
+	}
+}
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div id="touch"></div>
+<div id="stick"><div class="ring"></div><div id="knob"></div></div>
+
+<div id="hud" class="hidden">
+	<div class="top">
+		<div class="panel">
+			<div><div class="label">Vrata</div><div class="score" id="score">0</div></div>
+			<div class="timer"><div class="label">Svjetlo · <span id="timerText">30.0</span></div><div class="bar"><div id="timerFill"></div></div></div>
+		</div>
+	</div>
+	<div id="scorePop"></div>
+	<button id="pauseBtn" aria-label="Pauza">II</button>
+	<div id="arrow"></div>
+	<div id="marker"><div id="markerDist"></div></div>
+</div>
+
+<div id="menu" class="screen hidden">
+	<h1>Krila<br>sumraka</h1>
+	<p class="sub">Sunce zalazi nad arhipelagom. Leti kroz svjetlosna vrata prije nego se svjetlo ugasi.</p>
+	<button class="btn" id="play">Poleti</button>
+	<div class="hint">Povuci prstom bilo gdje: lijevo/desno za skretanje, gore/dolje za visinu.<br>Poniranje ubrzava, penjanje usporava. Ne udaraj u tlo!</div>
+	<label class="opt"><input type="checkbox" id="invert"> Obrnuta os (povuci dolje za penjanje)</label>
+	<div class="stat">Rekord: <span id="best">0</span></div>
+</div>
+
+<div id="over" class="screen hidden">
+	<h2 id="overTitle">Sudar!</h2>
+	<div id="overScore">0</div>
+	<div class="stat" id="overBest"></div>
+	<p></p>
+	<button class="btn" id="again">Ponovo</button>
+</div>
+
+<div id="pause" class="screen hidden">
+	<h2>Pauza</h2>
+	<p></p>
+	<button class="btn" id="resume">Nastavi</button>
+</div>
+
+<div id="loading" class="screen">
+	<h1 style="font-size: 34px">Krila sumraka</h1>
+	<div class="bar"><div id="loadBar"></div></div>
+	<div id="loadText">Učitavam…</div>
+</div>
+
+<div id="dbg"><span id="backend">…</span> · <span id="fps"></span></div>
+<div id="err" class="hidden"></div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

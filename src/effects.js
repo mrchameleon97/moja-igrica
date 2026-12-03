@@ -2,32 +2,32 @@
 import * as THREE from 'three/webgpu';
 import {
 	Fn, vec3, float, uv, texture, smoothstep, length, positionView, instancedBufferAttribute,
-	instancedDynamicBufferAttribute, cameraPosition, mod, mix, dot, normalize, max, pow, hash, instanceIndex
+	instancedDynamicBufferAttribute, cameraPosition, mod, mix, dot, normalize, max, pow, hash,
+	vec2, vec4, cameraViewMatrix
 } from 'three/tsl';
 import { mulberry32 } from './noise.js';
+import { cumulusData } from './cloudTex.js';
 import { SUN_DIR } from './sky.js';
 
-function puffTexture() {
+// Atlas 2x2 s četiri različita kumulusa.
+function cumulusAtlas() {
 
-	const c = document.createElement( 'canvas' );
-	c.width = c.height = 128;
-	const g = c.getContext( '2d' );
-	const rand = mulberry32( 3 );
-	for ( let i = 0; i < 26; i ++ ) {
+	const S = 256, A = S * 2;
+	const atlas = new Uint8Array( A * A * 4 );
+	for ( let v = 0; v < 4; v ++ ) {
 
-		const r = 18 + rand() * 30;
-		const x = 64 + ( rand() - 0.5 ) * ( 100 - r * 1.4 );
-		const y = 64 + ( rand() - 0.5 ) * ( 90 - r * 1.4 );
-		const grd = g.createRadialGradient( x, y, 0, x, y, r );
-		grd.addColorStop( 0, 'rgba(255,255,255,0.22)' );
-		grd.addColorStop( 1, 'rgba(255,255,255,0)' );
-		g.fillStyle = grd;
-		g.fillRect( 0, 0, 128, 128 );
+		const d = cumulusData( S, 3 + v );
+		const ox = ( v % 2 ) * S, oy = ( v >> 1 ) * S;
+		for ( let j = 0; j < S; j ++ ) atlas.set( d.subarray( j * S * 4, ( j + 1 ) * S * 4 ), ( ( oy + j ) * A + ox ) * 4 );
 
 	}
 
-	const t = new THREE.CanvasTexture( c );
+	const t = new THREE.DataTexture( atlas, A, A, THREE.RGBAFormat, THREE.UnsignedByteType );
+	t.magFilter = THREE.LinearFilter;
+	t.minFilter = THREE.LinearMipmapLinearFilter;
+	t.generateMipmaps = true;
 	t.colorSpace = THREE.NoColorSpace;
+	t.needsUpdate = true;
 	return t;
 
 }
@@ -35,47 +35,74 @@ function puffTexture() {
 export function createClouds( scene, heightAt ) {
 
 	const rand = mulberry32( 77 );
-	const data = [];
-	for ( let k = 0; k < 34; k ++ ) {
+	const clusters = [];
+	for ( let k = 0; k < 30; k ++ ) {
 
-		const cx = ( rand() - 0.5 ) * 2300;
-		const cz = ( rand() - 0.5 ) * 2300;
-		const cy = Math.max( 170, heightAt( cx, cz ) + 60 ) + rand() * 90;
-		const n = 7 + Math.floor( rand() * 9 );
+		const cx = ( rand() - 0.5 ) * 2400;
+		const cz = ( rand() - 0.5 ) * 2400;
+		const cy = Math.max( 190, heightAt( cx, cz ) + 70 ) + rand() * 110;
+		const n = 3 + Math.floor( rand() * 4 );
+		const big = 0.9 + rand() * 0.8;
 		for ( let i = 0; i < n; i ++ ) {
 
-			const s = 45 + rand() * 75;
-			data.push( cx + ( rand() - 0.5 ) * 140, cy + ( rand() - 0.3 ) * 28, cz + ( rand() - 0.5 ) * 90, s );
+			const s = ( 100 + rand() * 90 ) * big;
+			clusters.push( [ cx + ( rand() - 0.5 ) * 160 * big, cy + ( rand() - 0.4 ) * 18, cz + ( rand() - 0.5 ) * 110 * big, s ] );
 
 		}
 
 	}
 
-	const count = data.length / 4;
-	const attr = new THREE.InstancedBufferAttribute( new Float32Array( data ), 4 );
-	const inst = instancedBufferAttribute( attr );
-	const tex = puffTexture();
+	const count = clusters.length;
+	const arr = new Float32Array( count * 4 );
+	const attr = new THREE.InstancedBufferAttribute( arr, 4 ).setUsage( THREE.DynamicDrawUsage );
+	const inst = instancedDynamicBufferAttribute( attr );
+	const tex = cumulusAtlas();
 
 	const mat = new THREE.SpriteNodeMaterial( { transparent: true, depthWrite: false } );
 	mat.positionNode = inst.xyz;
-	mat.scaleNode = inst.w;
-	mat.rotationNode = hash( instanceIndex ).mul( 6.28 );
+	mat.scaleNode = vec2( inst.w, inst.w.mul( 0.7 ) );
 
-	const center = inst.xyz;
+	// zrcaljenje po instanci radi raznolikosti
+	const seedH = hash( inst.w.mul( 13.7 ).add( inst.x ) );
+	const flip = seedH.greaterThan( 0.5 );
+	const cell = hash( inst.z.mul( 7.3 ).add( inst.w ) ).mul( 4 ).floor();
+	const cuv = Fn( () => {
+
+		const u = uv().toVar();
+		u.x.assign( flip.select( float( 1 ).sub( u.x ), u.x ) );
+		u.assign( u.mul( 0.996 ).add( 0.002 ) ); // bez krvarenja susjednih ćelija
+		return u.add( vec2( cell.mod( 2 ), cell.div( 2 ).floor() ) ).mul( 0.5 );
+
+	} )();
+
 	mat.colorNode = Fn( () => {
 
-		const toC = normalize( center.sub( cameraPosition ) );
-		const backlit = pow( max( dot( toC, vec3( SUN_DIR.x, SUN_DIR.y, SUN_DIR.z ) ), 0 ), 10 );
-		const shade = mix( vec3( 0.42, 0.42, 0.55 ), vec3( 0.95, 0.82, 0.72 ), uv().y.mul( 0.8 ).add( 0.2 ) );
-		return shade.add( vec3( 0.6, 0.35, 0.15 ).mul( backlit ).mul( 0.35 ) );
+		const e = 1.5 / 512;
+		const hC = texture( tex, cuv ).r;
+		const hx = texture( tex, cuv.add( vec2( e, 0 ) ) ).r.sub( texture( tex, cuv.sub( vec2( e, 0 ) ) ).r );
+		const hy = texture( tex, cuv.add( vec2( 0, e ) ) ).r.sub( texture( tex, cuv.sub( vec2( 0, e ) ) ).r );
+		const fx = flip.select( hx.negate(), hx );
+		const n = normalize( vec3( fx.negate().mul( 5 ), hy.negate().mul( 5 ), 1 ) );
+		const sunV = normalize( cameraViewMatrix.mul( vec4( SUN_DIR.x, SUN_DIR.y, SUN_DIR.z, 0 ) ).xyz );
+		const diff = dot( n, sunV ).mul( 0.5 ).add( 0.5 );
+		const lit = vec3( 1.2, 1.0, 0.84 );
+		const shadow = vec3( 0.46, 0.5, 0.64 );
+		const col = mix( shadow, lit, diff.mul( 0.75 ).add( hC.mul( 0.25 ) ) ).toVar();
+		// srebrni rub kad je sunce iza oblaka
+		const behind = max( sunV.z.negate(), 0 );
+		const thin = float( 1 ).sub( texture( tex, cuv ).a );
+		col.addAssign( vec3( 1.3, 0.8, 0.45 ).mul( thin.mul( thin ) ).mul( behind ).mul( 0.9 ) );
+		// tamnija, hladnija baza
+		col.mulAssign( mix( 0.72, 1.0, smoothstep( 0.2, 0.55, uv().y ) ) );
+		return col;
 
 	} )();
 
 	mat.opacityNode = Fn( () => {
 
-		const a = texture( tex, uv() ).a;
+		const a = texture( tex, cuv ).a;
 		const d = length( positionView );
-		return a.mul( smoothstep( 6, 55, d ) ).mul( 0.95 );
+		return a.mul( smoothstep( 8, 70, d ) ).mul( 0.92 );
 
 	} )();
 
@@ -84,6 +111,34 @@ export function createClouds( scene, heightAt ) {
 	sprite.frustumCulled = false;
 	sprite.renderOrder = 2;
 	scene.add( sprite );
+
+	// sortiranje od najdaljeg prema najbližem (prozirnost)
+	const order = clusters.map( ( c, i ) => i );
+	const dist = new Float32Array( count );
+	let frame = 0;
+	sprite.userData.update = camera => {
+
+		if ( frame ++ % 6 !== 0 ) return;
+		const p = camera.position;
+		for ( let i = 0; i < count; i ++ ) {
+
+			const c = clusters[ i ];
+			dist[ i ] = ( c[ 0 ] - p.x ) ** 2 + ( c[ 1 ] - p.y ) ** 2 + ( c[ 2 ] - p.z ) ** 2;
+
+		}
+
+		order.sort( ( a, b ) => dist[ b ] - dist[ a ] );
+		for ( let i = 0; i < count; i ++ ) {
+
+			const c = clusters[ order[ i ] ];
+			arr[ i * 4 ] = c[ 0 ]; arr[ i * 4 + 1 ] = c[ 1 ]; arr[ i * 4 + 2 ] = c[ 2 ]; arr[ i * 4 + 3 ] = c[ 3 ];
+
+		}
+
+		attr.needsUpdate = true;
+
+	};
+
 	return sprite;
 
 }

@@ -1,72 +1,13 @@
 // Jedrilica: model, arkadni model leta i svjetlosni tragovi s vrhova krila.
 import * as THREE from 'three/webgpu';
-import { Fn, vec3, vec4, pow, float, uniform, attribute } from 'three/tsl';
+import { Fn, vec3, vec4, pow, float, uniform, attribute, smoothstep, length, positionWorld, cameraPosition } from 'three/tsl';
+import { buildGlider } from './gliderModel.js';
 
-function buildGliderGeometry() {
-
-	const V = ( x, y, z ) => [ x, y, z ];
-	const tris = [];
-	const cols = [];
-	const ivory = [ 0.96, 0.93, 0.88 ];
-	const dark = [ 0.22, 0.24, 0.3 ];
-	const gold = [ 1.0, 0.72, 0.35 ];
-	const add = ( a, b, c, col ) => {
-
-		tris.push( ...a, ...b, ...c );
-		cols.push( ...col, ...col, ...col );
-
-	};
-
-	// trup
-	const N = V( 0, 0, - 3.3 ), T = V( 0, 0.5, - 0.3 ), B = V( 0, - 0.38, - 0.1 );
-	const L = V( - 0.5, 0, - 0.2 ), R = V( 0.5, 0, - 0.2 ), E = V( 0, 0.12, 2.7 );
-	add( N, T, R, ivory ); add( N, R, B, ivory ); add( N, B, L, ivory ); add( N, L, T, ivory );
-	add( E, R, T, ivory ); add( E, B, R, ivory ); add( E, L, B, ivory ); add( E, T, L, ivory );
-	// kokpit
-	const C1 = V( 0, 0.42, - 1.2 ), C2 = V( - 0.28, 0.18, - 1.6 ), C3 = V( 0.28, 0.18, - 1.6 ), C4 = V( 0, 0.2, - 2.3 );
-	add( C1, C2, C3, dark ); add( C4, C3, C2, dark );
-
-	for ( const s of [ - 1, 1 ] ) {
-
-		// krilo (zabačeno unatrag, blagi dihedral)
-		const r0 = V( 0.35 * s, 0, - 1.0 ), r1 = V( 0.35 * s, 0, 1.4 );
-		const t0 = V( 5.8 * s, 0.55, 0.9 ), t1 = V( 5.4 * s, 0.55, 1.55 );
-		const m0 = V( 3.2 * s, 0.3, - 0.1 ), m1 = V( 3.0 * s, 0.3, 1.5 );
-		add( r0, m0, r1, ivory ); add( m0, m1, r1, ivory );
-		add( m0, t0, m1, ivory ); add( t0, t1, m1, gold );
-		// rep
-		add( V( 0.15 * s, 0.12, 1.9 ), V( 1.9 * s, 0.4, 3.0 ), V( 0.15 * s, 0.12, 2.9 ), ivory );
-
-	}
-
-	// okomito kormilo
-	add( V( 0, 0.12, 1.7 ), V( 0, 1.3, 3.0 ), V( 0, 0.12, 2.85 ), gold );
-
-	const geo = new THREE.BufferGeometry();
-	geo.setAttribute( 'position', new THREE.Float32BufferAttribute( tris, 3 ) );
-	geo.setAttribute( 'color', new THREE.Float32BufferAttribute( cols, 3 ) );
-	geo.computeVertexNormals();
-	return geo;
-
-}
-
-function buildGlowStrips() {
-
-	const p = [];
-	for ( const s of [ - 1, 1 ] ) {
-
-		// tanka svjetleća traka po prednjem rubu krila
-		const a = [ 0.4 * s, 0.02, - 1.0 ], b = [ 5.8 * s, 0.57, 0.9 ];
-		const a2 = [ 0.4 * s, 0.02, - 0.82 ], b2 = [ 5.75 * s, 0.57, 1.02 ];
-		p.push( ...a, ...b, ...a2, ...a2, ...b, ...b2 );
-
-	}
-
-	const geo = new THREE.BufferGeometry();
-	geo.setAttribute( 'position', new THREE.Float32BufferAttribute( p, 3 ) );
-	return geo;
-
-}
+// Profili leta: mirni (opušteno razgledavanje) i izazov (vrata na vrijeme).
+export const FLIGHT = {
+	calm: { base: 40, min: 26, max: 90, roll: 0.95, yawK: 0.85, pitch: 0.62, pitchResp: 1.7, rollResp: 2.2, energy: 22, drag: 0.5 },
+	challenge: { base: 58, min: 34, max: 150, roll: 1.15, yawK: 1.05, pitch: 0.8, pitchResp: 2.4, rollResp: 3.2, energy: 34, drag: 0.45 }
+};
 
 export class Glider {
 
@@ -76,27 +17,10 @@ export class Glider {
 		this.model = new THREE.Group();
 		this.group.add( this.model );
 
-		const mat = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.55, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.6 } );
-		const body = new THREE.Mesh( buildGliderGeometry(), mat );
-		body.castShadow = true;
-		this.model.add( body );
-
-		this.glow = uniform( 1 );
-		const glowMat = new THREE.MeshBasicNodeMaterial( { side: THREE.DoubleSide, fog: false } );
-		glowMat.colorNode = vec3( 3.2, 1.9, 0.9 ).mul( this.glow );
-		this.model.add( new THREE.Mesh( buildGlowStrips(), glowMat ) );
-
-		const tipGeo = new THREE.SphereGeometry( 0.16, 10, 8 );
-		const tipMat = new THREE.MeshBasicNodeMaterial( { fog: false } );
-		tipMat.colorNode = vec3( 6, 3.5, 1.6 ).mul( this.glow );
-		this.tips = [ - 1, 1 ].map( s => {
-
-			const m = new THREE.Mesh( tipGeo, tipMat );
-			m.position.set( 5.75 * s, 0.56, 1.05 );
-			this.model.add( m );
-			return m;
-
-		} );
+		const { group, tips, glow } = buildGlider();
+		this.model.add( group );
+		this.tips = tips;
+		this.glow = glow;
 
 		scene.add( this.group );
 
@@ -104,6 +28,7 @@ export class Glider {
 
 		this.pos = new THREE.Vector3();
 		this.forward = new THREE.Vector3( 0, 0, - 1 );
+		this.cfg = FLIGHT.calm;
 		this.reset();
 
 	}
@@ -114,7 +39,7 @@ export class Glider {
 		this.yaw = yaw;
 		this.pitch = 0;
 		this.roll = 0;
-		this.speed = 58;
+		this.speed = this.cfg.base;
 		this.boost = 0;
 		this.alive = true;
 		this.group.visible = true;
@@ -134,11 +59,14 @@ export class Glider {
 
 		if ( this.alive && dt > 0 ) {
 
-			const targetRoll = - ix * 1.15;
-			this.roll += ( targetRoll - this.roll ) * Math.min( 1, dt * 3.2 );
-			this.yaw += this.roll * dt * 1.05;
+			const c = this.cfg;
+			const targetRoll = - ix * c.roll;
+			this.roll += ( targetRoll - this.roll ) * Math.min( 1, dt * c.rollResp );
+			this.yaw += this.roll * dt * c.yawK;
 
-			let targetPitch = iy * 0.8;
+			let targetPitch = iy * c.pitch;
+			// pomoć pri tlu: ne dopušta poniranje u teren
+			if ( world && world.minPitch !== undefined ) targetPitch = Math.max( targetPitch, world.minPitch );
 			if ( world ) {
 
 				// meki strop i povratak prema središtu svijeta
@@ -156,13 +84,12 @@ export class Glider {
 
 			}
 
-			this.pitch += ( targetPitch - this.pitch ) * Math.min( 1, dt * 2.4 );
+			this.pitch += ( targetPitch - this.pitch ) * Math.min( 1, dt * c.pitchResp );
 
 			// energija: poniranje ubrzava, penjanje usporava
-			const base = 58;
-			this.speed += ( - Math.sin( this.pitch ) * 34 + ( base - this.speed ) * 0.45 ) * dt;
+			this.speed += ( - Math.sin( this.pitch ) * c.energy + ( c.base - this.speed ) * c.drag ) * dt;
 			this.boost = Math.max( 0, this.boost - dt * 0.6 );
-			this.speed = THREE.MathUtils.clamp( this.speed, 34, 150 );
+			this.speed = THREE.MathUtils.clamp( this.speed, c.min, c.max );
 
 		}
 
@@ -245,7 +172,8 @@ class Trail {
 		mat.colorNode = Fn( () => {
 
 			const f = attribute( 'fade' );
-			const a = pow( float( 1 ).sub( f ), 2.0 ).mul( this.strength );
+			const nearCam = smoothstep( 2, 9, length( positionWorld.sub( cameraPosition ) ) );
+			const a = pow( float( 1 ).sub( f ), 2.0 ).mul( this.strength ).mul( nearCam );
 			return vec4( vec3( 1.4, 0.85, 0.45 ).mul( a ), 1 );
 
 		} )();

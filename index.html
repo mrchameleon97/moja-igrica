@@ -56,6 +56,17 @@
 	#arrow::before { content: ""; position: absolute; left: -16px; top: -14px; width: 0; height: 0;
 		border-top: 14px solid transparent; border-bottom: 14px solid transparent; border-left: 30px solid var(--gold);
 		filter: drop-shadow(0 0 10px rgba(255,170,80,.9)); }
+	#arrow.soft::before { border-left-color: #ffe9c9; transform: scale(.75); filter: drop-shadow(0 0 8px rgba(255,200,140,.6)); }
+	.panel.calm { gap: 12px; padding: 8px 18px 8px 14px; }
+	.lamp { width: 16px; height: 22px; border-radius: 45% 45% 35% 35%; background: radial-gradient(circle at 50% 70%, #ffd38a, #ff8a3d 70%);
+		box-shadow: 0 0 16px rgba(255,150,60,.85); }
+	.count { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 0 14px rgba(255,190,110,.6); }
+	#toast { position: absolute; left: 50%; bottom: calc(max(26px, env(safe-area-inset-bottom)) + 30px); transform: translate(-50%, 8px);
+		padding: 9px 18px; border-radius: 999px; background: rgba(20,12,30,.35); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+		border: 1px solid rgba(255,230,200,.14); font-size: 14px; letter-spacing: .03em; white-space: nowrap; opacity: 0;
+		transition: opacity .6s, transform .6s; }
+	#toast.on { opacity: 1; transform: translate(-50%, 0); }
+	#fade { position: fixed; inset: 0; z-index: 5; background: #fff6ea; opacity: 0; pointer-events: none; }
 	#marker { position: absolute; left: 0; top: 0; transition: opacity .25s; }
 	#markerDist { position: absolute; transform: translate(-50%, 26px); font-size: 12px; font-weight: 600; color: var(--gold);
 		text-shadow: 0 0 8px rgba(0,0,0,.6); white-space: nowrap; }
@@ -63,7 +74,12 @@
 	/* ekrani */
 	.screen { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center;
 		text-align: center; padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom); }
-	#menu { background: radial-gradient(ellipse at 50% 60%, rgba(18,10,30,0) 0%, rgba(18,10,30,.55) 100%); }
+	#menu { background: radial-gradient(ellipse at 50% 50%, rgba(18,10,30,.28) 0%, rgba(18,10,30,.6) 100%); text-shadow: 0 1px 12px rgba(20,10,30,.55); }
+	@media (max-height: 460px) {
+		#menu .hint { display: none; }
+		#menu .sub { margin: 8px 0 14px; }
+		#menu .opt { margin-top: 10px; }
+	}
 	h1 { font-weight: 200; font-size: clamp(30px, min(10vw, 12vh), 84px); letter-spacing: .12em; margin: 0; line-height: 1;
 		background: linear-gradient(180deg, #fff6e6 20%, #ffc27a 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
 		filter: drop-shadow(0 4px 30px rgba(255,160,80,.45)); text-transform: uppercase; }
@@ -71,6 +87,12 @@
 	.btn { pointer-events: auto; border: 0; border-radius: 999px; padding: min(16px, 3vh) 44px; font-size: 18px; font-weight: 600; letter-spacing: .06em;
 		color: #2a1608; background: linear-gradient(180deg, #ffe7bd, #ffb867); box-shadow: 0 10px 40px rgba(255,150,60,.45), inset 0 1px 0 rgba(255,255,255,.7); }
 	.btn:active { transform: scale(.97); }
+	.modes { display: flex; gap: 18px; align-items: flex-start; justify-content: center; flex-wrap: wrap; }
+	.mode { display: flex; flex-direction: column; align-items: center; min-width: 180px; }
+	.btn.ghost { padding: min(16px, 3vh) 34px; font-size: 17px; color: var(--ink); background: rgba(255,230,200,.1);
+		border: 1px solid rgba(255,230,200,.35); box-shadow: none; }
+	.link { pointer-events: auto; margin-top: 18px; background: none; border: 0; color: var(--ink); opacity: .75; font-size: 15px;
+		text-decoration: underline; text-underline-offset: 4px; }
 	.hint { margin-top: min(22px, 4vh); font-size: 12.5px; opacity: .7; line-height: 1.6; }
 	.opt { margin-top: min(16px, 3vh); font-size: 13px; opacity: .85; display: flex; gap: 8px; align-items: center; }
 	.opt input { width: 18px; height: 18px; accent-color: #ffb867; }
@@ -130,12 +152,17 @@
 
 <div id="hud" class="hidden">
 	<div class="top">
-		<div class="panel">
+		<div class="panel" id="hudChallenge">
 			<div><div class="label">Vrata</div><div class="score" id="score">0</div></div>
 			<div class="timer"><div class="label">Svjetlo · <span id="timerText">30.0</span></div><div class="bar"><div id="timerFill"></div></div></div>
 		</div>
+		<div class="panel calm hidden" id="hudCalm">
+			<div class="lamp"></div>
+			<div><div class="label">Lampioni</div><div class="count" id="lit">0 / 36</div></div>
+		</div>
 	</div>
 	<div id="scorePop"></div>
+	<div id="toast"></div>
 	<button id="pauseBtn" aria-label="Pauza">II</button>
 	<div id="arrow"></div>
 	<div id="marker"><div id="markerDist"></div></div>
@@ -143,11 +170,13 @@
 
 <div id="menu" class="screen hidden">
 	<h1>Krila<br>sumraka</h1>
-	<p class="sub">Sunce zalazi nad arhipelagom. Leti kroz svjetlosna vrata prije nego se svjetlo ugasi.</p>
-	<button class="btn" id="play">Poleti</button>
-	<div class="hint">Povuci prstom bilo gdje: lijevo/desno za skretanje, gore/dolje za visinu.<br>Poniranje ubrzava, penjanje usporava. Ne udaraj u tlo!</div>
+	<p class="sub">Sunce polako zalazi nad arhipelagom. Jedri nad otocima i pali lampione – bez žurbe.</p>
+	<div class="modes">
+		<div class="mode"><button class="btn" id="playCalm">Mirni let</button><div class="stat">Lampioni <span id="litInfo">0 / 36</span></div></div>
+		<div class="mode"><button class="btn ghost" id="playChallenge">Izazov</button><div class="stat">Vrata na vrijeme · rekord <span id="best">0</span></div></div>
+	</div>
+	<div class="hint">Povuci prstom bilo gdje: lijevo/desno za skretanje, gore/dolje za visinu.<br>Poniranje ubrzava, penjanje usporava.</div>
 	<label class="opt"><input type="checkbox" id="invert"> Obrnuta os (povuci dolje za penjanje)</label>
-	<div class="stat">Rekord: <span id="best">0</span></div>
 </div>
 
 <div id="over" class="screen hidden">
@@ -156,13 +185,16 @@
 	<div class="stat" id="overBest"></div>
 	<p></p>
 	<button class="btn" id="again">Ponovo</button>
+	<button class="link" id="toMenu">Izbornik</button>
 </div>
 
 <div id="pause" class="screen hidden">
 	<h2>Pauza</h2>
 	<p></p>
 	<button class="btn" id="resume">Nastavi</button>
+	<button class="link" id="pauseMenu">Izbornik</button>
 </div>
+<div id="fade"></div>
 
 <div id="loading" class="screen">
 	<h1 style="font-size: 34px">Krila sumraka</h1>

@@ -141,19 +141,20 @@ export class GameAudio {
 
 	}
 
-	setPlaying( on ) {
+	setPlaying( on, kind = 'calm' ) {
 
 		if ( ! this.ctx ) return;
-		this.padGain.gain.setTargetAtTime( on ? 0.55 : 0.3, this.ctx.currentTime, 1.5 );
+		this.padGain.gain.setTargetAtTime( on ? ( kind === 'calm' ? 0.75 : 0.5 ) : 0.35, this.ctx.currentTime, 1.5 );
 
 	}
 
-	setWind( speed, active ) {
+	setWind( speed, active, calm = false ) {
 
 		if ( ! this.ctx ) return;
 		const t = this.ctx.currentTime;
 		const k = Math.min( 1, Math.max( 0, ( speed - 30 ) / 110 ) );
-		this.windGain.gain.setTargetAtTime( active ? 0.06 + k * 0.32 : 0.03, t, 0.3 );
+		const g = active ? 0.06 + k * 0.32 : 0.03;
+		this.windGain.gain.setTargetAtTime( calm ? g * 0.55 : g, t, 0.3 );
 		this.windFilter.frequency.setTargetAtTime( 350 + k * 1300, t, 0.3 );
 
 	}
@@ -191,7 +192,37 @@ export class GameAudio {
 
 	}
 
+	// meki, niži zvon s dugim odjekom kad se upali lampion
+	lantern( n ) {
+
+		if ( ! this.ctx ) return;
+		const ctx = this.ctx, t = ctx.currentTime;
+		const notes = [ 62, 66, 69, 74, 78, 81, 86 ];
+		const base = notes[ n % notes.length ];
+		[ 0, 7, 12 ].forEach( ( iv, i ) => {
+
+			const f = 440 * Math.pow( 2, ( base + iv - 69 ) / 12 );
+			const o = ctx.createOscillator();
+			o.type = i === 0 ? 'sine' : 'triangle';
+			o.frequency.value = f;
+			const g = ctx.createGain();
+			const st = t + i * 0.14;
+			g.gain.setValueAtTime( 0, st );
+			g.gain.linearRampToValueAtTime( i === 0 ? 0.16 : 0.05, st + 0.04 );
+			g.gain.exponentialRampToValueAtTime( 0.0001, st + 3.2 );
+			o.connect( g );
+			g.connect( this.master );
+			g.connect( this.reverb );
+			o.start( st );
+			o.stop( st + 3.3 );
+
+		} );
+
+	}
+
 	whoosh() {
+
+		if ( ! this.ctx ) return;
 
 		const ctx = this.ctx, t = ctx.currentTime;
 		const src = ctx.createBufferSource();

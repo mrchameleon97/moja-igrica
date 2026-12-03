@@ -5,16 +5,17 @@ import {
 	smoothstep, dot, pow, fog, uniform
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
+import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 
 export const SKY_INTENSITY = uniform( 0.42 );
 export const SUN_DIR = new THREE.Vector3( 0.78, 0.24, - 0.58 ).normalize();
 
 function configureSky( sky ) {
 
-	sky.turbidity.value = 3.2;
+	sky.turbidity.value = 2.4;
 	sky.rayleigh.value = 1.5;
-	sky.mieCoefficient.value = 0.0016;
-	sky.mieDirectionalG.value = 0.72;
+	sky.mieCoefficient.value = 0.0012;
+	sky.mieDirectionalG.value = 0.9;
 	sky.cloudCoverage.value = 0.32;
 	sky.cloudDensity.value = 0.45;
 	sky.cloudElevation.value = 0.55;
@@ -26,7 +27,7 @@ function configureSky( sky ) {
 
 }
 
-export function createSky( renderer, scene ) {
+export function createSky( renderer, scene, { csm = true } = {} ) {
 
 	const sky = new SkyMesh();
 	sky.scale.setScalar( 9000 );
@@ -54,11 +55,28 @@ export function createSky( renderer, scene ) {
 	const sun = new THREE.DirectionalLight( 0xffd2a0, 3.4 );
 	sun.castShadow = true;
 	sun.shadow.mapSize.set( 2048, 2048 );
-	const S = 170;
-	Object.assign( sun.shadow.camera, { left: - S, right: S, top: S, bottom: - S, near: 10, far: 1400 } );
-	sun.shadow.bias = - 0.0006;
-	sun.shadow.normalBias = 0.6;
 	scene.add( sun, sun.target );
+	let csmNode = null;
+	if ( csm ) {
+
+		// kaskadne sjene: oštre blizu, a duge sjene planina dosežu daleko niz dolinu
+		Object.assign( sun.shadow.camera, { near: 1, far: 5000 } );
+		sun.shadow.bias = - 0.00025;
+		sun.shadow.normalBias = 0.5;
+		sun.position.copy( SUN_DIR ).multiplyScalar( 1000 );
+		sun.target.position.set( 0, 0, 0 );
+		csmNode = new CSMShadowNode( sun, { cascades: 3, maxFar: 1600, mode: 'practical', lightMargin: 600 } );
+		csmNode.fade = true;
+		sun.shadow.shadowNode = csmNode;
+
+	} else {
+
+		const S = 170;
+		Object.assign( sun.shadow.camera, { left: - S, right: S, top: S, bottom: - S, near: 10, far: 1400 } );
+		sun.shadow.bias = - 0.0006;
+		sun.shadow.normalBias = 0.6;
+
+	}
 
 	const hemi = new THREE.HemisphereLight( 0x9cbcff, 0x6b5340, 0.85 );
 	scene.add( hemi );
@@ -90,12 +108,16 @@ export function createSky( renderer, scene ) {
 	scene.fogNode = fog( fogColor, fogFactor );
 
 	return {
-		sky, sun, hemi, fogDensity, cubeRT,
+		sky, sun, hemi, fogDensity, cubeRT, csmNode,
 		update( focus ) {
 
 			sky.position.copy( focus );
-			sun.position.copy( focus ).addScaledVector( SUN_DIR, 600 );
-			sun.target.position.copy( focus );
+			if ( ! csmNode ) {
+
+				sun.position.copy( focus ).addScaledVector( SUN_DIR, 600 );
+				sun.target.position.copy( focus );
+
+			}
 
 		}
 	};

@@ -1,11 +1,37 @@
 // Upravljanje: povuci prstom bilo gdje (virtualni joystick) ili tipkovnica.
+
+// localStorage može biti nedostupan (privatni način, sandbox) pa ga omatamo.
+export const store = {
+	get( k ) {
+
+		try {
+
+			return localStorage.getItem( k );
+
+		} catch ( e ) {
+
+			return null;
+
+		}
+
+	},
+	set( k, v ) {
+
+		try {
+
+			localStorage.setItem( k, v );
+
+		} catch ( e ) { /* nema spremanja */ }
+
+	}
+};
 export class Input {
 
 	constructor( el, stickEl, knobEl ) {
 
 		this.ix = 0;
 		this.iy = 0;
-		this.invertY = localStorage.getItem( 'krila.invertY' ) === '1';
+		this.invertY = store.get( 'krila.invertY' ) === '1';
 		this.stick = stickEl;
 		this.knob = knobEl;
 		this.pointerId = null;
@@ -81,7 +107,7 @@ export class Input {
 	setInvert( v ) {
 
 		this.invertY = v;
-		localStorage.setItem( 'krila.invertY', v ? '1' : '0' );
+		store.set( 'krila.invertY', v ? '1' : '0' );
 
 	}
 

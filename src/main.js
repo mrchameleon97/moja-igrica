@@ -9,7 +9,7 @@ import { createTerrain, createWater, createTrees } from './terrain.js';
 import { createClouds, createMotes, Sparks } from './effects.js';
 import { Glider } from './player.js';
 import { Course } from './rings.js';
-import { Input } from './input.js';
+import { Input, store } from './input.js';
 import { GameAudio } from './audio.js';
 
 const $ = id => document.getElementById( id );
@@ -124,7 +124,7 @@ async function main() {
 		combo: 0,
 		lastRingT: - 99,
 		t: 0,
-		best: parseInt( localStorage.getItem( 'krila.best' ) || '0', 10 ),
+		best: parseInt( store.get( 'krila.best' ) || '0', 10 ),
 		shake: 0,
 		deadT: 0,
 		paused: false
@@ -179,7 +179,7 @@ async function main() {
 		if ( isBest ) {
 
 			state.best = state.score;
-			localStorage.setItem( 'krila.best', String( state.best ) );
+			store.set( 'krila.best', String( state.best ) );
 
 		}
 

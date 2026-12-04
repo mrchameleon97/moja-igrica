@@ -29,13 +29,48 @@ function fromBase64( text ) {
 
 }
 
+// Kad je slika poslana na GPU, njezina dekodirana kopija u memoriji više ne treba (na iPhoneu
+// je memorija kartice ograničena). Više tekstura može dijeliti istu sliku (npr. hrapavost i
+// metalnost), pa se slika zatvara tek kad su sve one poslane.
+function release( root ) {
+
+	const bySource = new Map();
+	root.traverse( o => {
+
+		for ( const m of o.material ? [ o.material ].flat() : [] ) for ( const k in m ) {
+
+			const t = m[ k ];
+			if ( ! t?.isTexture || typeof t.image?.close !== 'function' ) continue;
+			if ( ! bySource.has( t.source ) ) bySource.set( t.source, new Set() );
+			bySource.get( t.source ).add( t );
+
+		}
+
+	} );
+	for ( const [ source, texs ] of bySource ) {
+
+		const pending = new Set( texs );
+		for ( const t of texs ) t.onUpdate = () => {
+
+			t.onUpdate = null;
+			pending.delete( t );
+			if ( pending.size === 0 ) source.data?.close();
+
+		};
+
+	}
+
+	return root;
+
+}
+
 export async function loadModel( name ) {
 
-	if ( await hasLocalGlb() ) return ( await loader.loadAsync( `assets/models/${name}.glb` ) ).scene;
+	if ( await hasLocalGlb() ) return release( ( await loader.loadAsync( `assets/models/${name}.glb` ) ).scene );
 	const r = await fetch( `assets/models/${name}.glb.txt` );
 	if ( ! r.ok ) throw new Error( `Model ${name}: HTTP ${r.status}` );
 	const bytes = fromBase64( await r.text() );
-	return ( await loader.parseAsync( bytes.buffer, '' ) ).scene;
+	return release( ( await loader.parseAsync( bytes.buffer, '' ) ).scene );
 
 }
 

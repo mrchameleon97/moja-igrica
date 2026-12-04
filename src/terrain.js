@@ -72,6 +72,7 @@ export function packGroundTextures( renderer, tex ) {
 				if ( isGPU ) renderer.initTexture( src );
 				renderer.copyTextureToTexture( src, arr, null, new THREE.Vector3( 0, 0, i ) );
 				src.dispose();
+				tex[ name ][ key ] = null; // izvorna slika više ne treba
 				out.layer[ name ] = [ g, i ];
 
 			} );

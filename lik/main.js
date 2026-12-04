@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import {
 	pass, mrt, output, normalView, velocity, packNormalToRGB, unpackRGBToNormal, sample, bumpMap, vec3, vec4, float, uniform, uv, mix, smoothstep, texture, mx_noise_float,
-	mx_fractal_noise_float, normalize, positionLocal, length, screenUV, max, clamp, hash, time, dot, pow
+	mx_fractal_noise_float, normalize, positionLocal, length, screenUV, max, clamp, hash, time, dot, pow, normalWorld, positionWorld, cameraPosition, luminance
 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
@@ -11,6 +11,7 @@ import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { buildHair } from './hair.js';
+import { buildFaceMask } from './skin.js';
 
 const params = new URLSearchParams( location.search );
 const CAPTURE = params.has( 'capture' );
@@ -57,7 +58,7 @@ setLoad( 0.7, 'Pripremam…' );
 
 hdr.mapping = THREE.EquirectangularReflectionMapping;
 scene.environment = hdr;
-scene.environmentIntensity = 0.38;
+scene.environmentIntensity = 0.26;
 scene.environmentRotation.y = 2.2;
 scene.background = new THREE.Color( 0x16120f );
 
@@ -112,6 +113,42 @@ for ( const s of [ 'L', 'R' ] ) {
 
 }
 
+// opuštene šake: prsti blago savijeni prema dlanu (os savijanja = linija zglobova kažiprst-mali prst,
+// smjer se bira tako da vrh prsta ide prema tijelu, jer su dlanovi okrenuti prema bedrima)
+{
+
+	const rotW = ( b, axis, ang ) => {
+
+		b.parent.getWorldQuaternion( _pq );
+		b.quaternion.premultiply( _pq.clone().invert().multiply( new THREE.Quaternion().setFromAxisAngle( axis, ang ) ).multiply( _pq ) );
+		root.updateMatrixWorld( true );
+
+	};
+
+	for ( const s of [ 'L', 'R' ] ) {
+
+		const across = bones[ 'finger5-1' + s ].getWorldPosition( new THREE.Vector3() ).sub( bones[ 'finger2-1' + s ].getWorldPosition( new THREE.Vector3() ) ).normalize();
+		// predznak: probna rotacija vrha srednjeg prsta
+		const tip = bones[ 'finger3-3' + s ], x0 = Math.abs( tip.getWorldPosition( new THREE.Vector3() ).x );
+		rotW( bones[ 'finger3-1' + s ], across, 0.3 );
+		const x1 = Math.abs( tip.getWorldPosition( new THREE.Vector3() ).x );
+		rotW( bones[ 'finger3-1' + s ], across, - 0.3 );
+		const sign = x1 < x0 ? 1 : - 1;
+		for ( const [ f, k ] of [ [ 2, 0.8 ], [ 3, 0.9 ], [ 4, 1.0 ], [ 5, 1.15 ] ] ) {
+
+			rotW( bones[ `finger${ f }-1${ s }` ], across, sign * 0.22 * k );
+			rotW( bones[ `finger${ f }-2${ s }` ], across, sign * 0.38 * k );
+			rotW( bones[ `finger${ f }-3${ s }` ], across, sign * 0.25 * k );
+
+		}
+
+		rotW( bones[ 'finger1-2' + s ], across, sign * 0.12 );
+		rotW( bones[ 'finger1-3' + s ], across, sign * 0.18 );
+
+	}
+
+}
+
 const rest = {};
 for ( const [ n, b ] of Object.entries( bones ) ) rest[ n ] = b.quaternion.clone();
 
@@ -135,6 +172,9 @@ const fwdLocal = {};
 for ( const n of [ 'neck01', 'neck02', 'head', 'eyeL', 'eyeR' ] ) fwdLocal[ n ] = FWD.clone().applyQuaternion( bones[ n ].getWorldQuaternion( new THREE.Quaternion() ).invert() );
 
 // --- materijali
+const skinKeyDir = uniform( new THREE.Vector3( 0.5, 0.6, 0.6 ).normalize() ), skinRimDir = uniform( new THREE.Vector3( - 0.5, 0.5, - 0.6 ).normalize() );
+const skinKeyCol = uniform( new THREE.Color( 1, 0.93, 0.87 ).multiplyScalar( 4.6 ) ), skinRimCol = uniform( new THREE.Color( 0.8, 0.88, 1 ).multiplyScalar( 2.6 ) );
+const faceMask = buildFaceMask( meshes.Human, bones.eyeL.getWorldPosition( new THREE.Vector3() ).y );
 function physical( src, extra ) {
 
 	const m = new THREE.MeshPhysicalNodeMaterial( { map: src.map, normalMap: src.normalMap || null, side: src.side } );
@@ -150,22 +190,44 @@ for ( const [ name, o ] of Object.entries( meshes ) ) {
 	if ( n === 'human' || n.includes( 'base' ) && ! n.includes( 'teeth' ) ) {
 
 		// koža
-		const m = physical( src, { roughness: 0.52, specularIntensity: 0.55, sheen: 0.25, sheenRoughness: 0.4, sheenColor: new THREE.Color( 0.9, 0.75, 0.7 ) } );
-		// malo toplija, zdravija boja kože od izvorne (vrlo blijede) teksture
-		m.colorNode = texture( src.map ).rgb.mul( vec3( 1.0, 0.9, 0.8 ) );
-		// mikro detalj (pore) i varijacija hrapavosti
+		const m = physical( src, { roughness: 0.5, specularIntensity: 0.5, sheen: 0.18, sheenRoughness: 0.45, sheenColor: new THREE.Color( 0.9, 0.72, 0.66 ) } );
+		const mask = texture( faceMask.tex, uv() );
+		const lips = mask.r.mul( smoothstep( 0.03, 0.09, texture( src.map ).r.sub( texture( src.map ).g ) ) );
+		const blood = mask.g, oily = mask.b;
+		// boja: toplija od izvorne blijede teksture, prokrvljenost (nos, obrazi, uši), blage mrlje (melanin/hemoglobin)
+		const mottle = mx_noise_float( vec3( uv().mul( 90 ), 7 ) ).mul( 0.5 ).add( 0.5 );
+		let alb = texture( src.map ).rgb.mul( vec3( 1.0, 0.89, 0.79 ) );
+		alb = mix( alb, alb.mul( vec3( 1.06, 0.8, 0.76 ) ), blood.mul( 0.75 ) );
+		alb = alb.mul( mix( vec3( 1.02, 0.97, 0.96 ), vec3( 0.97, 1.0, 1.01 ), mottle ) );
+		alb = mix( alb, alb.mul( vec3( 1.05, 0.86, 0.86 ) ), lips.mul( 0.5 ) );
+		m.colorNode = alb;
+		// hrapavost: pore + T-zona sjajnija + vlažne usne
 		const p = uv().mul( 520 );
 		const pore = mx_noise_float( vec3( p, 0 ) ).mul( 0.5 ).add( 0.5 );
-		m.roughnessNode = float( 0.5 ).add( pore.mul( 0.12 ) ).add( mx_noise_float( vec3( uv().mul( 40 ), 1 ) ).mul( 0.05 ) );
-		// mikroreljef: pore i fine bore (bump iz šuma, bez dodatnih tekstura)
-		const fine = mx_noise_float( vec3( uv().mul( 1400 ), 3 ) ).mul( 0.35 ).add( pore.mul( 0.65 ) );
-		m.normalNode = bumpMap( fine, float( SKIN_BUMP ) );
+		m.roughnessNode = float( 0.52 ).add( pore.mul( 0.14 ) ).add( mx_noise_float( vec3( uv().mul( 40 ), 1 ) ).mul( 0.05 ) ).sub( oily.mul( 0.12 ) ).sub( lips.mul( 0.3 ) );
+		m.specularIntensityNode = float( 0.5 ).add( lips.mul( 0.4 ) ).add( oily.mul( 0.15 ) );
+		// mikroreljef: pore i fine bore (bump iz šuma), usne glatke
+		const fine = mx_noise_float( vec3( uv().mul( 1100 ), 3 ) ).mul( 0.3 ).add( pore.mul( 0.7 ) );
+		m.normalNode = bumpMap( fine.mul( lips.oneMinus() ), float( SKIN_BUMP ) );
+		// raspršenje svjetla ispod kože (aproksimacija): crvenkasto svjetlo "omota" preko granice svjetla i sjene,
+		// a tanka mjesta (uši, nosnice) propuštaju kontra svjetlo
+		const NdL = dot( normalWorld, skinKeyDir );
+		const wrap = max( float( 0 ), NdL.add( 0.55 ).div( 1.55 ) ).sub( max( float( 0 ), NdL ) );
+		const V = normalize( cameraPosition.sub( positionWorld ) );
+		const back = pow( max( float( 0 ), dot( V, skinRimDir.negate() ) ), 4 ).mul( blood );
+		m.emissiveNode = alb.mul( vec3( 1.0, 0.32, 0.18 ) ).mul( wrap.mul( skinKeyCol ).mul( 0.35 ).add( back.mul( skinRimCol ).mul( 0.5 ) ) );
 		o.material = m;
 
 	} else if ( n.includes( 'high-poly' ) ) {
 
 		// očna jabučica: rožnica (prozirni dio teksture) se odbaci, sjaj daje clearcoat na samoj jabučici
-		o.material = physical( src, { roughness: 0.3, alphaTest: 0.5, clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 0.9 } );
+		const m = physical( src, { roughness: 0.3, alphaTest: 0.5, clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 0.9 } );
+		// bjeloočnica nije bijela papirnata: blago siva/topla, a prema kapcima tamni (sjena kapaka i trepavica)
+		const facing = smoothstep( 0.15, 0.8, normalView.z );
+		const tex = texture( src.map );
+		const sclera = smoothstep( 0.55, 0.75, luminance( tex.rgb ) );
+		m.colorNode = vec4( tex.rgb.mul( mix( vec3( 1 ), vec3( 0.86, 0.82, 0.8 ), sclera ) ).mul( mix( 0.32, 1.0, facing ) ), tex.a ); // alfa: rožnica se odbacuje
+		o.material = m;
 		o.castShadow = false;
 
 	} else if ( n.includes( 'brow' ) || n.includes( 'lash' ) ) {
@@ -188,11 +250,19 @@ for ( const [ name, o ] of Object.entries( meshes ) ) {
 
 	} else if ( n.includes( 'dress' ) ) {
 
-		o.material = physical( src, { roughness: 0.78, sheen: 0.8, sheenRoughness: 0.5, sheenColor: new THREE.Color( 0.6, 0.6, 0.6 ) } );
+		// haljina: tamnoplava tkanina, nabori iz svjetline izvorne teksture, baršunasti sjaj
+		const m = physical( src, { roughness: 0.72, sheen: 1, sheenRoughness: 0.35, sheenColor: new THREE.Color( 0.32, 0.38, 0.55 ) } );
+		const lum = luminance( texture( src.map ).rgb );
+		m.colorNode = vec3( 0.022, 0.03, 0.065 ).mul( lum.mul( 0.9 ).add( 0.85 ) ); // nabori iz teksture samo blago (pečeni za drugi oblik tijela)
+		m.normalNode = bumpMap( mx_noise_float( vec3( uv().mul( 900 ), 2 ) ), float( 0.15 ) );
+		o.material = m;
 
 	} else if ( n.includes( 'teeth' ) || n.includes( 'tongue' ) ) {
 
-		o.material = physical( src, { roughness: 0.25 } );
+		const m = physical( src, { roughness: 0.3, specularIntensity: 0.5 } );
+		// zubi: svjetliji i topliji (izvorna tekstura je siva); jezik ostaje kakav jest
+		if ( n.includes( 'teeth' ) ) m.colorNode = vec4( texture( src.map ).rgb.mul( vec3( 1.35, 1.28, 1.15 ) ).min( vec3( 0.92, 0.88, 0.8 ) ), 1 );
+		o.material = m;
 
 	} else {
 
@@ -219,7 +289,7 @@ scene.add( key, key.target, rim, rim.target );
 const keyOffset = key.position.clone().sub( new THREE.Vector3( 0, 1.0, 0 ) ), rimOffset = rim.position.clone().sub( new THREE.Vector3( 0, 1.4, 0 ) );
 
 // --- pod: tamni studijski pod koji se gubi u pozadini
-const floor = new THREE.Mesh( new THREE.CircleGeometry( 40, 64 ), new THREE.MeshStandardNodeMaterial( { color: 0x1c1713, roughness: 0.9, envMapIntensity: 0.25 } ) );
+const floor = new THREE.Mesh( new THREE.CircleGeometry( 40, 64 ), new THREE.MeshLambertNodeMaterial( { color: 0x1a1512 } ) );
 floor.rotation.x = - Math.PI / 2;
 floor.receiveShadow = true;
 scene.add( floor );
@@ -372,7 +442,7 @@ const addF = ( n, v ) => { F[ n ] = ( F[ n ] || 0 ) + v; };
 function applyFace() {
 
 	for ( const o of faceMeshes ) o.morphTargetInfluences.fill( 0 );
-	for ( const [ n, v ] of Object.entries( F ) ) { face( n, THREE.MathUtils.clamp( v, 0, n.startsWith( 'eyeBlink' ) ? 1 : 1.2 ) ); delete F[ n ]; }
+	for ( const [ n, v ] of Object.entries( F ) ) { face( n, THREE.MathUtils.clamp( v, 0, n.startsWith( 'eyeBlink' ) ? 1 : 1.8 ) ); delete F[ n ]; }
 
 }
 
@@ -381,15 +451,16 @@ const LR = ( n, v ) => ( { [ n + 'Left' ]: v, [ n + 'Right' ]: v } );
 const EMO = {
 	mir: { f: {} },
 	sreca: { f: { ...LR( 'mouthSmile', 0.8 ), ...LR( 'cheekSquint', 0.55 ), ...LR( 'eyeSquint', 0.35 ), ...LR( 'mouthDimple', 0.25 ), browInnerUp: 0.1 }, tilt: 0.04 },
-	smijeh: { f: { ...LR( 'mouthSmile', 1 ), jawOpen: 0.28, ...LR( 'mouthUpperUp', 0.25 ), ...LR( 'cheekSquint', 0.8 ), ...LR( 'eyeSquint', 0.7 ), ...LR( 'mouthStretch', 0.15 ), browInnerUp: 0.15 }, laugh: 1, pitch: - 0.08 },
+	smijeh: { f: { ...LR( 'mouthSmile', 1 ), jawOpen: 0.24, ...LR( 'mouthUpperUp', 0.2 ), ...LR( 'cheekSquint', 0.6 ), ...LR( 'eyeSquint', 0.35 ), ...LR( 'mouthStretch', 0.15 ), browInnerUp: 0.15 }, laugh: 1, pitch: - 0.08 },
 	iznenadenje: { f: { browInnerUp: 0.9, ...LR( 'browOuterUp', 0.85 ), ...LR( 'eyeWide', 0.75 ), jawOpen: 0.32, mouthFunnel: 0.25 }, pitch: - 0.05 },
 	tuga: { f: { browInnerUp: 0.75, ...LR( 'mouthFrown', 0.6 ), ...LR( 'mouthPress', 0.2 ), mouthShrugLower: 0.35, ...LR( 'eyeSquint', 0.15 ), ...LR( 'eyeBlink', 0.18 ) }, pitch: 0.14, gazeDown: 0.25 },
-	ljutnja: { f: { ...LR( 'browDown', 0.85 ), ...LR( 'eyeSquint', 0.45 ), ...LR( 'noseSneer', 0.35 ), ...LR( 'mouthPress', 0.45 ), ...LR( 'mouthFrown', 0.25 ), jawForward: 0.1 }, pitch: 0.06 },
+	ljutnja: { f: { ...LR( 'browDown', 1 ), ...LR( 'eyeSquint', 0.5 ), ...LR( 'noseSneer', 0.55 ), ...LR( 'mouthPress', 0.65 ), ...LR( 'mouthFrown', 0.45 ), mouthRollLower: 0.2, jawForward: 0.12 }, pitch: 0.06 },
 	namig: { f: { eyeBlinkLeft: 1, mouthSmileRight: 0.7, mouthSmileLeft: 0.35, cheekSquintLeft: 0.55, eyeSquintRight: 0.2, browOuterUpRight: 0.35, browDownLeft: 0.3 }, tilt: 0.12 },
 	sramezljivo: { f: { ...LR( 'mouthSmile', 0.4 ), ...LR( 'mouthPress', 0.2 ), ...LR( 'eyeSquint', 0.15 ), browInnerUp: 0.3 }, pitch: 0.16, tilt: - 0.1, gazeDown: 0.35 },
 	gadenje: { f: { ...LR( 'noseSneer', 0.75 ), ...LR( 'mouthUpperUp', 0.5 ), ...LR( 'browDown', 0.45 ), ...LR( 'eyeSquint', 0.35 ), mouthShrugUpper: 0.3, mouthLeft: 0.2 }, tilt: - 0.06, pitch: - 0.04 },
 	poljubac: { f: { mouthPucker: 0.95, mouthFunnel: 0.2, ...LR( 'eyeBlink', 0.55 ), browInnerUp: 0.2 }, pitch: - 0.03, tilt: 0.08 },
 };
+let EMO_GAIN = params.has( 'emo' ) ? + params.get( 'emo' ) : 1.5;
 const emo = { name: 'mir', w: {}, pitch: 0, tilt: 0, gazeDown: 0, laugh: 0, amount: 0 };
 function setEmotion( n ) {
 
@@ -509,10 +580,10 @@ function animate( dt ) {
 			worldRot( 'lowerleg01' + s, Xh, KNEE( c ) * W );
 			worldRot( 'foot' + s, Xh, - ANKLE( c ) * W );
 			// ruke njišu suprotno od noge iste strane
-			const arm = HIP( c + 0.5 ) - 0.08;
-			worldRot( 'upperarm01' + s, Xh, - arm * 0.75 * W );
+			const arm = HIP( c + 0.5 ) - 0.02;
+			worldRot( 'upperarm01' + s, Xh, - ( arm > 0 ? arm * 0.6 : arm * 0.35 ) * W ); // naprijed više nego natrag
 			worldRot( 'upperarm01' + s, Zh, sgn * 0.06 * W );
-			worldRot( 'lowerarm01' + s, Xh, ( - 0.25 - Math.max( 0, arm ) * 0.6 ) * W );
+			worldRot( 'lowerarm01' + s, Xh, ( - 0.18 - Math.max( 0, arm ) * 0.5 ) * W );
 
 		}
 
@@ -609,8 +680,9 @@ function animate( dt ) {
 	addF( 'cheekSquintLeft', sm * 0.35 ); addF( 'cheekSquintRight', sm * 0.3 );
 	addF( 'eyeSquintLeft', sm * 0.2 ); addF( 'eyeSquintRight', sm * 0.2 );
 	addF( 'browInnerUp', ( 0.08 + Math.max( 0, Math.sin( t * 0.4 ) ) * 0.12 ) * ( 1 - emo.amount ) );
-	addF( 'jawOpen', 0.015 + br * 0.008 + emo.laugh * Math.sin( t * 13 ) * 0.1 );
-	for ( const [ n, v ] of Object.entries( emo.w ) ) addF( n, v * 1.25 );
+	addF( 'jawOpen', emo.laugh * ( Math.sin( t * 13 ) * 0.5 + 0.5 ) * 0.12 );
+	addF( 'mouthClose', 0.0 );
+	for ( const [ n, v ] of Object.entries( emo.w ) ) addF( n, v * EMO_GAIN );
 	applyFace();
 
 	// svjetlo i sjena prate lik
@@ -618,6 +690,8 @@ function animate( dt ) {
 	key.position.copy( key.target.position ).add( keyOffset );
 	rim.target.position.set( ch.pos.x, 1.4, ch.pos.z );
 	rim.position.copy( rim.target.position ).add( rimOffset );
+	skinKeyDir.value.copy( keyOffset ).normalize();
+	skinRimDir.value.copy( rimOffset ).normalize();
 
 }
 
@@ -666,7 +740,7 @@ $( 'dbg' ).textContent = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2';
 
 const clock = new THREE.Timer();
 let fpsT = 0, fpsN = 0;
-window.__lik = { ch, emo, setEmotion, EMO, hair, fwdLocal, anim, face, animate, bones, rest, THREE, renderer, scene, camera, root, meshes, cam, setView, updateCamera, key, rim };
+window.__lik = { faceMask, ch, emo, setEmotion, EMO, hair, fwdLocal, anim, face, animate, bones, rest, THREE, renderer, scene, camera, root, meshes, cam, setView, updateCamera, key, rim };
 window.__capture = async ( frames = 1 ) => {
 
 	for ( let i = 0; i < frames; i ++ ) {

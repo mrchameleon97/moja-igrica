@@ -16,7 +16,13 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 	const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, I = g.index;
 	const SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
 	const nV = P.count;
-	const unit = 1 / src.scale.x; // pozicije su kvantizirane: 1 m u lokalnom prostoru mreže
+	// pozicije su kvantizirane (meshopt): koliko lokalnih jedinica čini 1 m u svijetu
+	src.updateMatrixWorld( true );
+	const wa = new THREE.Vector3(), wb = new THREE.Vector3();
+	let ia = 0, ib = 0, far = 0;
+	for ( let i = 0; i < nV; i += 7 ) { const d = Math.abs( P.getY( i ) - P.getY( 0 ) ); if ( d > far ) { far = d; ib = i; } }
+	src.getVertexPosition( ia, wa ).applyMatrix4( src.matrixWorld ); src.getVertexPosition( ib, wb ).applyMatrix4( src.matrixWorld );
+	const unit = new THREE.Vector3( P.getX( ia ) - P.getX( ib ), P.getY( ia ) - P.getY( ib ), P.getZ( ia ) - P.getZ( ib ) ).length() / wa.distanceTo( wb );
 
 	// --- komponente (kartice), vrhovi spojeni i po istoj poziciji
 	const par = new Int32Array( nV ).map( ( _, i ) => i );
@@ -337,7 +343,7 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 	const PXMIN = uniform( 0.9 );
 	const pxScale = uniform( 0.001 ); // veličina piksela po metru udaljenosti
 	const info = attribute( 'aInfo', 'vec4' );
-	const tNode = info.x, sideNode = info.y.sign(), layerNode = info.z, rNode = info.w, rootFade = mix( float( 0.04 ), float( 0.2 ), abs( info.y ).sub( 1 ) );
+	const tNode = info.x, sideNode = info.y.sign(), layerNode = info.z, rNode = info.w, rootFade = mix( float( 0.12 ), float( 0.2 ), abs( info.y ).sub( 1 ) );
 	const mat = new THREE.MeshBasicNodeMaterial( { side: THREE.DoubleSide } );
 	mat.fog = false;
 	const cover = varying( float( 1 ), 'vCover' );
@@ -349,16 +355,16 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 		const w = normalize( cross( dir, camL.sub( pl ) ) );
 		const viewZ = modelViewMatrix.mul( vec4( pl, 1 ) ).z.negate();
 		// stvarna debljina ~0,07 mm (nekoliko vlasi u jednoj traci: ~0,25 mm), suženje prema vrhu
-		const real = mix( float( 0.00055 ), float( 0.00014 ), tNode.pow( 2 ) ).mul( unit );
-		const px = viewZ.mul( pxScale ).mul( PXMIN ).mul( unit );
+		const real = mix( float( 0.0007 ), float( 0.0002 ), tNode.pow( 2 ) ); // u metrima (prostor nakon kostiju)
+		const px = viewZ.mul( pxScale ).mul( PXMIN );
 		const width = max( real, px );
-		cover.assign( real.div( width ) );
+		cover.assign( max( real.div( width ), 0.45 ) ); // iz daljine vlasi gušće (više ih se preklapa u pikselu)
 		return pl.add( w.mul( width.mul( 0.5 ) ).mul( sideNode ) );
 
 	} )();
 
 	// boja: tamnija plava u korijenu, svjetlija po duljini, varijacija po vlasi
-	const rootC = vec3( 0.34, 0.2, 0.08 ), midC = vec3( 0.55, 0.36, 0.15 ), tipC = vec3( 0.72, 0.53, 0.27 );
+	const rootC = vec3( 0.34, 0.2, 0.08 ), midC = vec3( 0.5, 0.33, 0.14 ), tipC = vec3( 0.66, 0.48, 0.25 );
 	const dRoot = tNode.mul( attribute( 'aLen', 'float' ) ); // udaljenost od korijena u metrima
 	const base = mix( mix( rootC, midC, smoothstep( 0.0, 0.05, dRoot ) ), tipC, smoothstep( 0.15, 0.5, dRoot ) ).mul( mix( 0.7, 1.25, rNode ) );
 
@@ -372,7 +378,7 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 		const Nn = normalize( modelWorldMatrix.mul( vec4( attribute( 'aNrm', 'vec3' ), 0 ) ).xyz );
 		const V = normalize( cameraPosition.sub( positionWorld ) );
 		// samosjenčanje: unutarnji slojevi i korijen tamniji
-		const occl = mix( 0.35, 1.0, layerNode ).mul( mix( 0.55, 1.0, smoothstep( 0.0, 0.06, dRoot ) ) );
+		const occl = mix( 0.22, 1.0, layerNode.pow( 0.7 ) ).mul( mix( 0.55, 1.0, smoothstep( 0.0, 0.06, dRoot ) ) );
 		const shade = ( L, C ) => {
 
 			const H = normalize( L.add( V ) );
@@ -380,8 +386,8 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 			const diff = sqrt( max( float( 0 ), TL.mul( TL ).oneMinus() ) ).mul( dot( Nn, L ).mul( 0.5 ).add( 0.5 ) );
 			const T1 = normalize( T.add( Nn.mul( - 0.08 ) ) ), T2 = normalize( T.add( Nn.mul( 0.12 ) ) );
 			const h1 = dot( T1, H ), h2 = dot( T2, H );
-			const s1 = pow( sqrt( max( float( 0 ), h1.mul( h1 ).oneMinus() ) ), 180 ).mul( 0.22 );
-			const s2 = pow( sqrt( max( float( 0 ), h2.mul( h2 ).oneMinus() ) ), 40 ).mul( 0.35 ).mul( sin( tNode.mul( 37 ).add( rNode.mul( 20 ) ) ).mul( 0.35 ).add( 0.65 ) );
+			const s1 = pow( sqrt( max( float( 0 ), h1.mul( h1 ).oneMinus() ) ), 220 ).mul( 0.13 );
+			const s2 = pow( sqrt( max( float( 0 ), h2.mul( h2 ).oneMinus() ) ), 40 ).mul( 0.22 ).mul( sin( tNode.mul( 37 ).add( rNode.mul( 20 ) ) ).mul( 0.35 ).add( 0.65 ) );
 			const vis = smoothstep( - 0.2, 0.3, dot( Nn, L ) ).mul( 0.7 ).add( 0.3 );
 			return base.mul( diff ).add( vec3( s1 ) ).add( base.mul( s2 ).mul( 2.2 ) ).mul( C ).mul( vis );
 
@@ -416,7 +422,7 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 
 	};
 
-	return { mesh, update, strands: nS, DITHER, PXMIN };
+	return { mesh, update, strands: nS, DITHER, PXMIN, unit };
 
 }
 

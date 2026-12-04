@@ -16,6 +16,15 @@ def rot(q,nm,D):  # zakreni kost (i podstablo) za D u svjetskom prostoru
     else: q[nm]=r.m2q(W[p].T@D@W[p]@r.q2m(q[nm]))
 def setWorld(q,nm,Wt):
     W=worldW(q);q[nm]=r.m2q(W[r.tpar[nm]].T@Wt)
+def ik2(q,t,a0,a1,a2,target):
+    for it in range(3):
+        P=pos(q,t);H=P[a0];K=P[a1];A=P[a2]
+        a=np.linalg.norm(K-H);b=np.linalg.norm(A-K);c=min(np.linalg.norm(target-H),a+b-1e-4)
+        u=H-K;v=A-K;phi=np.arccos(np.clip(np.dot(u,v)/a/b,-1,1))
+        phi2=np.arccos(np.clip((a*a+b*b-c*c)/(2*a*b),-1,1))
+        n=np.cross(u,v);n/=np.linalg.norm(n)
+        rot(q,a1,r.axang(n,phi2-phi))
+        P=pos(q,t);rot(q,a0,r.swing(P[a2]-H,target-H))
 def legIK(q,t,s,target,footW):
     for it in range(2):
         P=pos(q,t);H=P[f'upperleg01.{s}'];K=P[f'lowerleg01.{s}'];A=P[f'foot.{s}']
@@ -29,7 +38,13 @@ def legIK(q,t,s,target,footW):
 def make(fn,frame,N=360):
     m,Q,T,yl=r.bake(fn,frame,frame+1,'once')
     q0=Q[0];t0=T[0].copy()
+    # ruke opuštene uz bedra (u snimci su šake ispred tijela)
+    P0=pos(q0,t0)
+    for s,sg in (('L',1),('R',-1)):
+        hip=P0[f'upperleg01.{s}'];tw=np.array([hip[0]+sg*0.1,P0[f'wrist.{s}'][1]-0.01,hip[2]+0.035])
+        ik2(q0,t0,f'upperarm01.{s}',f'lowerarm01.{s}',f'wrist.{s}',tw)
     P0=pos(q0,t0);W0=worldW(q0)
+    for s in 'LR': print('idle',s,'wrist',np.round(P0[f'wrist.{s}'],3),'elbow',np.round(P0[f'lowerarm01.{s}'],3))
     tg={s:P0[f'foot.{s}'] for s in 'LR'};fw={s:W0[f'foot.{s}'] for s in 'LR'}
     Z=np.array([0,0,1.]);X=np.array([1.,0,0]);Yax=np.array([0,1.,0])
     outQ=[];outT=[]

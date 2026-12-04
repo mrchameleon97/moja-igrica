@@ -16,23 +16,50 @@
 	#loading .bar { width: 200px; height: 2px; margin-top: 16px; background: rgba(255,255,255,.12); border-radius: 2px; overflow: hidden; }
 	#loadBar { height: 100%; width: 0; background: #f2d7b0; transition: width .3s; }
 	#loadText { font-size: 13px; opacity: .6; margin-top: 10px; }
-	#ui { position: fixed; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 6px; z-index: 3; flex-wrap: wrap; padding: 0 8px; }
-	#ui button { border: 1px solid rgba(255,240,225,.16); background: rgba(20,16,13,.42); color: #f4efe8; border-radius: 999px; padding: 9px 12px;
-		font-size: 13px; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-	#ui button.on { background: rgba(242,215,176,.9); color: #2a1d10; border-color: transparent; }
-	#emo { position: fixed; left: 0; right: 0; top: max(26px, calc(env(safe-area-inset-top) + 18px)); display: flex; gap: 6px; overflow-x: auto; padding: 0 12px; z-index: 3; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-	#act { position: fixed; left: 0; right: 0; top: max(66px, calc(env(safe-area-inset-top) + 58px)); display: flex; gap: 6px; overflow-x: auto; padding: 0 12px; z-index: 3; scrollbar-width: none; }
-	#act::-webkit-scrollbar { display: none; }
-	#act button { flex: none; border: 1px solid rgba(255,240,225,.14); background: rgba(20,16,13,.38); color: #f4efe8; border-radius: 999px; padding: 7px 12px; font-size: 12.5px;
-		-webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-	#act button.on { background: rgba(160,215,235,.9); color: #10232a; border-color: transparent; }
-	#emo::-webkit-scrollbar { display: none; }
-	#emo button { flex: none; border: 1px solid rgba(255,240,225,.14); background: rgba(20,16,13,.38); color: #f4efe8; border-radius: 999px; padding: 7px 12px; font-size: 12.5px;
-		-webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-	#emo button.on { background: rgba(242,215,176,.9); color: #2a1d10; border-color: transparent; }
-	#joy { position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); width: 118px; height: 118px; border-radius: 50%;
-		border: 1px solid rgba(255,240,225,.2); background: rgba(20,16,13,.25); z-index: 4; touch-action: none; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-	#joyK { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(242,215,176,.75); }
+	/* izbornik: jedan okrugli gumb gore desno, ploča s pogledima, kretanjem, pokretima i izrazima */
+	#menuBtn { position: fixed; right: max(14px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top)); width: 46px; height: 46px; border-radius: 50%; z-index: 6;
+		border: 1px solid rgba(255,245,235,.22); background: rgba(24,20,17,.38); color: #f6f0e8; display: grid; place-items: center; padding: 0;
+		-webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); box-shadow: 0 6px 20px rgba(0,0,0,.18); transition: background .2s, transform .2s; }
+	#menuBtn:active { transform: scale(.94); }
+	#menuBtn svg { width: 20px; height: 20px; }
+	#menuBtn.open { background: rgba(246,236,222,.92); color: #2a1d10; }
+	#menu { position: fixed; right: max(12px, env(safe-area-inset-right)); top: calc(max(14px, env(safe-area-inset-top)) + 56px); width: min(330px, calc(100vw - 24px));
+		max-height: calc(100vh - 110px); overflow-y: auto; z-index: 6; padding: 14px 14px 6px; border-radius: 22px;
+		background: rgba(24,20,17,.55); border: 1px solid rgba(255,245,235,.14); -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4);
+		box-shadow: 0 18px 50px rgba(0,0,0,.3); transform-origin: top right; transition: opacity .18s, transform .18s; scrollbar-width: none; }
+	#menu::-webkit-scrollbar { display: none; }
+	#menu.closed { opacity: 0; transform: scale(.92) translateY(-6px); pointer-events: none; }
+	#menu h4 { margin: 0 0 7px 2px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; opacity: .55; }
+	#menu .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+	#menu .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 3px; border-radius: 12px; background: rgba(0,0,0,.22); margin-bottom: 14px; }
+	#menu .seg.two { grid-template-columns: 1fr 1fr; }
+	#menu button { border: 0; color: #f4efe8; font: inherit; font-size: 13px; }
+	#menu .seg button { background: transparent; border-radius: 9px; padding: 8px 0; }
+	#menu .seg button.on { background: rgba(246,236,222,.92); color: #2a1d10; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+	#menu .row button { background: rgba(255,250,245,.09); border-radius: 999px; padding: 7px 11px; font-size: 12.5px; }
+	#menu .row button.on { background: rgba(160,215,235,.9); color: #10232a; }
+	#menu #emo button.on { background: rgba(246,222,190,.92); color: #2a1d10; }
+	/* joystick: staklena podloga, prsten granice hod/trčanje, mekana kvačica sa sjenom */
+	#joy { position: fixed; left: max(26px, env(safe-area-inset-left)); bottom: calc(max(20px, env(safe-area-inset-bottom)) + 18px); width: 132px; height: 132px; border-radius: 50%; z-index: 4; touch-action: none;
+		background: radial-gradient(circle at 50% 50%, rgba(255,250,244,.05) 0 52%, rgba(255,250,244,.13) 72%, rgba(255,250,244,.2) 100%);
+		border: 1px solid rgba(255,245,235,.28); box-shadow: inset 0 1px 1px rgba(255,255,255,.18), 0 8px 24px rgba(0,0,0,.16);
+		-webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); transition: border-color .2s, box-shadow .2s; }
+	#joy::before { content: ''; position: absolute; inset: 14px; border-radius: 50%; border: 1px dashed rgba(255,245,235,.22); transition: border-color .2s; }
+	#joy::after { content: ''; position: absolute; inset: -22px; border-radius: 50%; } /* veća površina za palac */
+	#joy .ch { position: absolute; width: 8px; height: 8px; border-left: 2px solid rgba(255,245,235,.38); border-top: 2px solid rgba(255,245,235,.38); left: 50%; top: 50%; }
+	#joy .ch.u { transform: translate(-50%, -54px) rotate(45deg); }
+	#joy .ch.d { transform: translate(-50%, 46px) rotate(225deg); }
+	#joy .ch.l { transform: translate(-54px, -50%) rotate(-45deg); }
+	#joy .ch.r { transform: translate(46px, -50%) rotate(135deg); }
+	#joy.active { border-color: rgba(255,245,235,.5); }
+	#joy.run { border-color: rgba(255,200,140,.85); box-shadow: inset 0 0 18px rgba(255,190,120,.25), 0 8px 24px rgba(0,0,0,.16); }
+	#joy.run::before { border-color: rgba(255,200,140,.5); }
+	#joyK { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; pointer-events: none;
+		background: radial-gradient(circle at 38% 32%, #fffaf3 0, #f3e6d5 45%, #d9c4a8 100%); box-shadow: 0 6px 14px rgba(0,0,0,.28), inset 0 -2px 4px rgba(120,90,60,.25);
+		transition: transform .25s cubic-bezier(.2,.9,.3,1.3), width .15s, height .15s; }
+	#joy.active #joyK { transition: none; }
+	#joyHint { position: absolute; left: 0; right: 0; top: -24px; text-align: center; font-size: 11px; letter-spacing: .06em; opacity: 0; transition: opacity .2s; color: #ffd9b0; pointer-events: none; }
+	#joy.run #joyHint { opacity: .9; }
 	#dbg { position: fixed; left: max(10px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); font: 10px ui-monospace, monospace; opacity: .45; z-index: 3; pointer-events: none; }
 	#err { position: fixed; left: 10px; right: 10px; top: 10px; z-index: 20; background: rgba(140,20,20,.92); color: #fff; padding: 12px; border-radius: 10px; font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 45vh; overflow: auto; }
 </style>
@@ -48,33 +75,34 @@
 <body>
 <div id="app"></div>
 <div id="loading"><div>Učitavam…</div><div class="bar"><div id="loadBar"></div></div><div id="loadText"></div></div>
-<div id="ui" class="hidden">
-	<button id="vFace" class="on">Lice</button>
-	<button id="vHalf">Pojas</button>
-	<button id="vFull">Cijela</button>
-	<button id="vFar">Daleko</button>
-	<button id="vWalk">Hodaj</button>
-	<button id="vAuto">Šetnja</button>
+<button id="menuBtn" class="hidden" aria-label="Izbornik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<div id="menu" class="closed hidden">
+	<h4>Pogled</h4>
+	<div class="seg"><button id="vFace">Lice</button><button id="vHalf">Pojas</button><button id="vFull" class="on">Cijela</button><button id="vFar">Daleko</button></div>
+	<h4>Kretanje</h4>
+	<div class="seg two"><button id="vWalk" class="on">🕹️ Upravljam</button><button id="vAuto">🚶‍♀️ Sama šeta</button></div>
+	<h4>Pokreti</h4>
+	<div class="row" id="act">
+		<button data-a="wave">👋 Mahni</button>
+		<button data-a="bow">🙇‍♀️ Naklon</button>
+		<button data-a="guide">👉 Pokaži</button>
+		<button data-a="cheer">🙌 Navijaj</button>
+		<button data-a="dance">💃 Pleši</button>
+	</div>
+	<h4>Izraz lica</h4>
+	<div class="row" id="emo">
+		<button data-e="sreca">😊 Sreća</button>
+		<button data-e="smijeh">😄 Smijeh</button>
+		<button data-e="namig">😉 Namig</button>
+		<button data-e="poljubac">😘 Poljubac</button>
+		<button data-e="sramezljivo">☺️ Sramežljivo</button>
+		<button data-e="iznenadenje">😮 Iznenađenje</button>
+		<button data-e="tuga">😢 Tuga</button>
+		<button data-e="ljutnja">😠 Ljutnja</button>
+		<button data-e="gadenje">🤢 Gađenje</button>
+	</div>
 </div>
-<div id="emo" class="hidden">
-	<button data-e="sreca">😊 Sreća</button>
-	<button data-e="smijeh">😄 Smijeh</button>
-	<button data-e="namig">😉 Namig</button>
-	<button data-e="poljubac">😘 Poljubac</button>
-	<button data-e="sramezljivo">☺️ Sramežljivo</button>
-	<button data-e="iznenadenje">😮 Iznenađenje</button>
-	<button data-e="tuga">😢 Tuga</button>
-	<button data-e="ljutnja">😠 Ljutnja</button>
-	<button data-e="gadenje">🤢 Gađenje</button>
-</div>
-<div id="act" class="hidden">
-	<button data-a="wave">👋 Mahni</button>
-	<button data-a="bow">🙇‍♀️ Naklon</button>
-	<button data-a="guide">👉 Pokaži</button>
-	<button data-a="cheer">🙌 Navijaj</button>
-	<button data-a="dance">💃 Pleši</button>
-</div>
-<div id="joy" class="hidden"><div id="joyK"></div></div>
+<div id="joy" class="hidden"><i class="ch u"></i><i class="ch d"></i><i class="ch l"></i><i class="ch r"></i><div id="joyHint">TRČI</div><div id="joyK"></div></div>
 <div id="dbg"></div>
 <div id="err" class="hidden"></div>
 <script type="module" src="./main.js"></script>

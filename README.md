@@ -8,7 +8,7 @@ kraj ognjišta, sunce zađe, upali se vatra i izađu zvijezde. Napredak se sprem
 Prijašnja igra, **Krila sumraka** (letenje jedrilicom), nalazi se u mapi [`krila/`](krila/).
 
 **Lik na otoku** ([`lik/`](lik/)) je pokušaj fotorealističnog animiranog lika u stvarnom vremenu:
-plavokosa djevojka (21 g., bijela majica, traperice, tenisice) napravljena u headless Blenderu s MPFB-om (MakeHuman, CC0), s
+plavokosa djevojka (21 g., u sportskom jednodijelnom kupaćem kostimu, bosa) napravljena u headless Blenderu s MPFB-om (MakeHuman, CC0), s
 52 ARKit izraza lica i kosturom od 163 kosti, na malom otoku (~50 m): teren s fotoskeniranim
 slojevima (pijesak, trava, zemlja, stijena), vlati trave, more s valovima i prozirnošću, nebo iz
 HDR fotografije (Poly Haven, CC0), drvo, grmlje, stijene, mol i ognjište.
@@ -25,9 +25,14 @@ s noge na nogu (stopala drži IK); jednokratni pokreti: mahanje, naklon, pokaziv
 (21 s) – pomak i okret na kraju pokreta prelaze na lik pa se ne vraća klizanjem.
 Povrh mocapa: noge na neravnom tlu (IK dviju kostiju, tijelo se spusti za niže stopalo), nagib u
 zavoju, disanje, pogled i glava prate kameru, treptanje, devet emocija lica, osmijeh.
-Upravljanje: joystick (do 3/4 hod, dalje trčanje) ili WASD (+Shift trčanje), automatska šetnja,
-kamera iz trećeg lica (prati kukove, ne ulazi u tlo, u hodu ide iza leđa).
-Parametri: `?webgl`, `?lite`, `?hair=N` (broj vlasi, 0 = bez), `?no=ao,aa,bloom,fog,cards`.
+Kupaći kostim je sloj u shaderu kože (rubovi analitički iz položaja u mirovanju, jednolik porub,
+pletivo), a ispod njega je geometrija zaglađena (`lik/swim.js`).
+Stopala: ispravljen nagib stopala iz mocapa (prsti više ne ulaze u tlo) i zaključavanje stopala na tlu
+dok nosi težinu (zakretanje samo oko okomice), što bitno smanjuje klizanje pri okretu i zaustavljanju.
+Upravljanje: na početku hodaš sam – joystick (do 3/4 hod, dalje trčanje, rub zasvijetli) ili WASD
+(+Shift trčanje). Sve ostalo je u malom izborniku (☰ gore desno): pogled, način (upravljam / sama
+šeta), pokreti i izrazi lica. Kamera iz trećeg lica (prati kukove, ne ulazi u tlo, u hodu ide iza leđa).
+Parametri: `?webgl`, `?lite`, `?hair=N` (broj vlasi, 0 = bez), `?no=ao,aa,bloom,fog,cards,lock`.
 
 ## Grafika
 

@@ -36,6 +36,24 @@ CORR={}
 for nm in NECK:
     qs=np.array([q[nm]*(1 if np.dot(q[nm],_Q[0][nm])>=0 else -1) for q in _Q]);A=qs.mean(0);A/=np.linalg.norm(A)
     CORR[nm]=r.q2m(A).T@r.restL[nm]
+# stopala: kalibracijska poza (ples) nije imala ravna stopala, pa su prsti u osloncu bili ispod tla.
+# U referentnoj pozi mirnog stajanja (prvi kadar mahanja) nagib gležanj→prsti se postavi kao u modelu u mirovanju.
+FOOTC={}
+_m,_Qr,_Tr,_y=r.bake('dataset-2_wave-right-hand_normal_001',0,1,'once')
+_W={}
+for nm in r.order:
+    p=r.tpar[nm];L=r.q2m(_Qr[0][nm]) if nm in _Qr[0] else r.restL[nm]
+    _W[nm]=L if p is None else _W[p]@L
+_P=r.fkT(_W)
+for s in 'LR':
+    v=_P[f'toe3-1.{s}']-_P[f'foot.{s}'];vr=r.Pr[f'toe3-1.{s}']-r.Pr[f'foot.{s}']
+    hz=np.linalg.norm(v[[0,2]]);ln=np.linalg.norm(v);dy=vr[1]/np.linalg.norm(vr)*ln
+    want=np.array([v[0]/hz*np.sqrt(ln*ln-dy*dy),dy,v[2]/hz*np.sqrt(ln*ln-dy*dy)])
+    D=r.swing(v,want);Wf=_W[f'foot.{s}'];FOOTC[s]=Wf.T@D@Wf
+    print('stopalo',s,'nagib prije %.1f° poslije %.1f°'%(np.degrees(np.arcsin(v[1]/ln)),np.degrees(np.arcsin(dy/ln))))
+def fixfeet(Q):
+    for q in Q:
+        for s in 'LR': q[f'foot.{s}']=r.m2q(r.q2m(q[f'foot.{s}'])@FOOTC[s])
 def fixneck(Q):
     for q in Q:
         for nm in NECK: q[nm]=r.m2q(r.q2m(q[nm])@CORR[nm])
@@ -51,7 +69,7 @@ for name,fn,f0,f1,mode,lr in CLIPS:
     if mode=='proc':
         import procidle;m,Q,T=procidle.make(fn,f0)
     else: m,Q,T,yl=r.bake(fn,f0,f1,mode)
-    fixneck(Q)
+    fixneck(Q);fixfeet(Q)
     info={'name':name,'loop':mode in('loop','proc')}
     if mode=='loop':
         d,a,b=findloop(Q,T,*lr);n=b-a

@@ -7,6 +7,13 @@ kraj ognjišta, sunce zađe, upali se vatra i izađu zvijezde. Napredak se sprem
 
 Prijašnja igra, **Krila sumraka** (letenje jedrilicom), nalazi se u mapi [`krila/`](krila/).
 
+**Lik** ([`lik/`](lik/)) je pokušaj fotorealističnog animiranog lika u stvarnom vremenu:
+plavokosa djevojka (21 g.) napravljena u headless Blenderu s MPFB-om (MakeHuman, CC0), s
+52 ARKit izraza lica i kosturom od 163 kosti. U pregledniku: kosa od ~30 000 vlasi generiranih iz
+frizure (Kajiya-Kay odsjaji), koža s mikroreljefom, oči s lakom, GTAO, TRAA, studijsko HDR svjetlo.
+Animacija: disanje, prebacivanje težine, treptanje, sakade, glava i oči prate kameru, osmijeh.
+Parametri: `?webgl`, `?hair=N` (broj vlasi, 0 = bez), `?no=ao,aa,cards`, `?bump=0.35`.
+
 ## Grafika
 
 - **three.js r187** s `WebGPURenderer` (WebGPU na iOS 26+, automatski pada na WebGL2), shaderi u **TSL-u**

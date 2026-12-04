@@ -2,7 +2,7 @@
 <html lang="hr">
 <head>
 <meta charset="utf-8">
-<title>Lik</title>
+<title>Lik na otoku</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d0c0b">
@@ -21,6 +21,11 @@
 		font-size: 13px; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 	#ui button.on { background: rgba(242,215,176,.9); color: #2a1d10; border-color: transparent; }
 	#emo { position: fixed; left: 0; right: 0; top: max(26px, calc(env(safe-area-inset-top) + 18px)); display: flex; gap: 6px; overflow-x: auto; padding: 0 12px; z-index: 3; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+	#act { position: fixed; left: 0; right: 0; top: max(66px, calc(env(safe-area-inset-top) + 58px)); display: flex; gap: 6px; overflow-x: auto; padding: 0 12px; z-index: 3; scrollbar-width: none; }
+	#act::-webkit-scrollbar { display: none; }
+	#act button { flex: none; border: 1px solid rgba(255,240,225,.14); background: rgba(20,16,13,.38); color: #f4efe8; border-radius: 999px; padding: 7px 12px; font-size: 12.5px;
+		-webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+	#act button.on { background: rgba(160,215,235,.9); color: #10232a; border-color: transparent; }
 	#emo::-webkit-scrollbar { display: none; }
 	#emo button { flex: none; border: 1px solid rgba(255,240,225,.14); background: rgba(20,16,13,.38); color: #f4efe8; border-radius: 999px; padding: 7px 12px; font-size: 12.5px;
 		-webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
@@ -47,7 +52,7 @@
 	<button id="vFace" class="on">Lice</button>
 	<button id="vHalf">Pojas</button>
 	<button id="vFull">Cijela</button>
-	<button id="vLight">Svjetlo</button>
+	<button id="vFar">Daleko</button>
 	<button id="vWalk">Hodaj</button>
 	<button id="vAuto">Šetnja</button>
 </div>
@@ -61,6 +66,13 @@
 	<button data-e="tuga">😢 Tuga</button>
 	<button data-e="ljutnja">😠 Ljutnja</button>
 	<button data-e="gadenje">🤢 Gađenje</button>
+</div>
+<div id="act" class="hidden">
+	<button data-a="wave">👋 Mahni</button>
+	<button data-a="bow">🙇‍♀️ Naklon</button>
+	<button data-a="guide">👉 Pokaži</button>
+	<button data-a="cheer">🙌 Navijaj</button>
+	<button data-a="dance">💃 Pleši</button>
 </div>
 <div id="joy" class="hidden"><div id="joyK"></div></div>
 <div id="dbg"></div>

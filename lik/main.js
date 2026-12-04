@@ -1,17 +1,18 @@
-// Lik: fotorealistični portret u stvarnom vremenu (three.js WebGPU + TSL).
+// Lik na otoku: fotorealistični lik (three.js WebGPU + TSL) s mocap animacijama na malom otoku.
 import * as THREE from 'three/webgpu';
 import {
 	pass, mrt, output, normalView, velocity, packNormalToRGB, unpackRGBToNormal, sample, bumpMap, vec3, vec4, float, uniform, uv, mix, smoothstep, texture, mx_noise_float,
 	mx_fractal_noise_float, normalize, positionLocal, length, screenUV, max, clamp, hash, time, dot, pow, normalWorld, positionWorld, cameraPosition, luminance
 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { buildHair } from './hair.js';
 import { buildFaceMask } from './skin.js';
+import { loadAnims } from './anim.js';
+import { createIsland, SUN_DIR, CLEARING } from './island.js';
 
 const params = new URLSearchParams( location.search );
 const CAPTURE = params.has( 'capture' );
@@ -49,18 +50,20 @@ if ( dev ) {
 }
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera( 22, innerWidth / innerHeight, 0.05, 60 );
+const camera = new THREE.PerspectiveCamera( 24, innerWidth / innerHeight, 0.05, 900 );
+const LITE = params.has( 'lite' ) || /iPhone|iPad|Android/i.test( navigator.userAgent );
 
-setLoad( 0.1, 'Model i svjetlo…' );
+setLoad( 0.05, 'Otok, model i animacije…' );
 const gl = new GLTFLoader().setMeshoptDecoder( MeshoptDecoder );
-const [ gltf, hdr ] = await Promise.all( [ gl.loadAsync( 'assets/ona.glb' ), new HDRLoader().loadAsync( 'assets/studio.hdr' ) ] );
+let nLoaded = 0;
+const tick = () => setLoad( 0.05 + 0.6 * Math.min( 1, ++ nLoaded / 26 ) );
+const [ gltf, island, clips ] = await Promise.all( [
+	gl.loadAsync( 'assets/ona.glb' ).then( g => { tick(); return g; } ),
+	createIsland( renderer, scene, { onProgress: tick, lite: LITE } ),
+	loadAnims( 'assets/anim' )
+] );
 setLoad( 0.7, 'Pripremam…' );
 
-hdr.mapping = THREE.EquirectangularReflectionMapping;
-scene.environment = hdr;
-scene.environmentIntensity = 0.26;
-scene.environmentRotation.y = 2.2;
-scene.background = new THREE.Color( 0x16120f );
 
 const root = gltf.scene;
 {
@@ -251,9 +254,9 @@ for ( const [ name, o ] of Object.entries( meshes ) ) {
 	} else if ( n.includes( 'dress' ) ) {
 
 		// haljina: tamnoplava tkanina, nabori iz svjetline izvorne teksture, baršunasti sjaj
-		const m = physical( src, { roughness: 0.72, sheen: 1, sheenRoughness: 0.35, sheenColor: new THREE.Color( 0.32, 0.38, 0.55 ) } );
+		const m = physical( src, { roughness: 0.75, sheen: 0.55, sheenRoughness: 0.4, sheenColor: new THREE.Color( 0.22, 0.27, 0.4 ) } );
 		const lum = luminance( texture( src.map ).rgb );
-		m.colorNode = vec3( 0.022, 0.03, 0.065 ).mul( lum.mul( 0.9 ).add( 0.85 ) ); // nabori iz teksture samo blago (pečeni za drugi oblik tijela)
+		m.colorNode = vec3( 0.045, 0.06, 0.12 ).mul( lum.mul( 0.9 ).add( 0.85 ) ); // nabori iz teksture samo blago (pečeni za drugi oblik tijela)
 		m.normalNode = bumpMap( mx_noise_float( vec3( uv().mul( 900 ), 2 ) ), float( 0.15 ) );
 		o.material = m;
 
@@ -272,49 +275,60 @@ for ( const [ name, o ] of Object.entries( meshes ) ) {
 
 }
 
-// --- svjetla: glavno (toplo, meko), kontra (hladno, rub), punjenje dolazi iz HDR-a
-const key = new THREE.DirectionalLight( 0xffeedd, 4.6 );
-key.position.set( 1.6, 2.6, 2.2 );
-key.castShadow = true;
-key.shadow.mapSize.set( 2048, 2048 );
-Object.assign( key.shadow.camera, { left: - 1.1, right: 1.1, top: 1.3, bottom: - 1.3, near: 0.5, far: 9 } );
-key.shadow.bias = - 0.0004;
-key.shadow.normalBias = 0.01;
-key.shadow.radius = 4;
-key.target.position.set( 0, 1.45, 0 );
-const rim = new THREE.DirectionalLight( 0xcfe0ff, 2.6 );
-rim.position.set( - 1.8, 2.2, - 2.4 );
-rim.target.position.set( 0, 1.5, 0 );
-scene.add( key, key.target, rim, rim.target );
-const keyOffset = key.position.clone().sub( new THREE.Vector3( 0, 1.0, 0 ) ), rimOffset = rim.position.clone().sub( new THREE.Vector3( 0, 1.4, 0 ) );
-
-// --- pod: tamni studijski pod koji se gubi u pozadini
-const floor = new THREE.Mesh( new THREE.CircleGeometry( 40, 64 ), new THREE.MeshLambertNodeMaterial( { color: 0x1a1512 } ) );
-floor.rotation.x = - Math.PI / 2;
-floor.receiveShadow = true;
-scene.add( floor );
-scene.fog = new THREE.Fog( 0x16120f, 4, 11 );
+// --- svjetla: sunce (sjena prati lik) + slabo hladno punjenje s neba sa suprotne strane (za kosu i kožu)
+const key = island.sun;
+const rim = new THREE.DirectionalLight( 0xbcd3ff, 0.5 );
+scene.add( rim, rim.target );
+const rimOffset = new THREE.Vector3( - SUN_DIR.x, 0.45, - SUN_DIR.z ).normalize().multiplyScalar( 5 );
+skinKeyCol.value.copy( island.sunColor ).multiplyScalar( key.intensity );
+skinRimCol.value.set( 0.7, 0.82, 1 ).multiplyScalar( 0.9 );
 
 // --- kosa iz pramenova
 const hairN = params.has( 'hair' ) ? + params.get( 'hair' ) : 30000;
 const hairCards = Object.values( meshes ).find( o => /long01|ponytail|hair|bob/i.test( o.name ) );
 const hair = hairN > 0 ? buildHair( hairCards, { count: hairN, seg: 12, light: { key, rim } } ) : null;
+if ( hair ) {
+
+	hair.keyCol.value.copy( island.sunColor ).multiplyScalar( key.intensity * 0.6 );
+	hair.rimCol.value.set( 0.6, 0.72, 0.95 ).multiplyScalar( 0.9 );
+	hair.ambient.value.set( 0.2, 0.22, 0.26 );
+
+}
+
 if ( params.get( 'no' )?.includes( 'cards' ) ) hairCards.visible = false;
 
-// --- kamera
+// --- lik i kretanje
+const ch = { focus: new THREE.Vector3( CLEARING.x, 0, CLEARING.z ), pos: new THREE.Vector3( CLEARING.x, 0, CLEARING.z ), y: 0, heading: 0, speed: 0, turn: 0, input: new THREE.Vector2(), auto: false, run: false, wp: 0, follow: false };
+ch.y = island.groundAt( ch.pos.x, ch.pos.z );
+const keysDown = new Set();
+addEventListener( 'keydown', e => keysDown.add( e.code ) );
+addEventListener( 'keyup', e => keysDown.delete( e.code ) );
+
+// --- kamera iz trećeg lica (prati lik, ne ulazi u tlo)
 const eyeY = bones.eyeL.getWorldPosition( new THREE.Vector3() ).y;
-const VIEWS = { face: { t: [ 0, eyeY - 0.01, 0.05 ], d: 0.8 }, half: { t: [ 0, eyeY - 0.28, 0 ], d: 2.7 }, full: { t: [ 0, 0.9, 0 ], d: 5.6 } };
-const cam = { yaw: 0.25, pitch: 0.03, dist: VIEWS.face.d, target: new THREE.Vector3( ...VIEWS.face.t ), goal: { dist: VIEWS.face.d, target: new THREE.Vector3( ...VIEWS.face.t ) } };
+const VIEWS = { face: { t: [ 0, eyeY - 0.01, 0.05 ], d: 0.85, k: 1 }, half: { t: [ 0, eyeY - 0.28, 0 ], d: 2.7, k: 0.6 }, full: { t: [ 0, 0.95, 0 ], d: 5.8 }, far: { t: [ 0, 1.1, 0 ], d: 11 } };
+const cam = { yaw: 0.25, pitch: 0.03, dist: VIEWS.face.d, target: new THREE.Vector3( ...VIEWS.face.t ), goal: { dist: VIEWS.face.d, target: new THREE.Vector3( ...VIEWS.face.t ), k: 1 }, touchT: 0, k: 1 };
+const eyeMid = new THREE.Vector3(); // oči: u mirovanju modela / trenutno (zaglađeno)
+const _ct = new THREE.Vector3();
 function updateCamera( k = 1 ) {
 
 	hair?.update( camera, renderer.domElement.height );
-
 	cam.dist += ( cam.goal.dist - cam.dist ) * k;
-	const goal = cam.goal.target.clone();
-	goal.x += ch.pos.x; goal.z += ch.pos.z;
-	cam.target.lerp( goal, k );
+	_ct.copy( cam.goal.target ).add( ch.focus ); _ct.y += ch.y;
+	// bliski pogledi prate oči (mocap poza pomiče glavu u odnosu na model u mirovanju)
+	cam.k += ( cam.goal.k - cam.k ) * k;
+	if ( eyeMid.lengthSq() > 0 ) {
+
+		_ct.x += ( eyeMid.x - ch.focus.x ) * cam.k;
+		_ct.z += ( eyeMid.z - ch.focus.z ) * cam.k;
+		_ct.y += ( eyeMid.y - eyeY - ch.y ) * cam.k;
+
+	}
+	cam.target.lerp( _ct, k );
 	const cp = Math.cos( cam.pitch );
 	camera.position.set( cam.target.x + Math.sin( cam.yaw ) * cp * cam.dist, cam.target.y + Math.sin( cam.pitch ) * cam.dist, cam.target.z + Math.cos( cam.yaw ) * cp * cam.dist );
+	const g = island.groundAt( camera.position.x, camera.position.z ) + 0.25;
+	if ( camera.position.y < g ) camera.position.y = g;
 	camera.lookAt( cam.target );
 
 }
@@ -322,30 +336,26 @@ function updateCamera( k = 1 ) {
 function setView( v ) {
 
 	cam.goal.dist = VIEWS[ v ].d;
+	cam.goal.k = VIEWS[ v ].k || 0;
 	cam.goal.target.set( ...VIEWS[ v ].t );
-	for ( const [ id, name ] of [ [ 'vFace', 'face' ], [ 'vHalf', 'half' ], [ 'vFull', 'full' ] ] ) $( id ).classList.toggle( 'on', name === v );
+	for ( const [ id, name ] of [ [ 'vFace', 'face' ], [ 'vHalf', 'half' ], [ 'vFull', 'full' ], [ 'vFar', 'far' ] ] ) $( id ).classList.toggle( 'on', name === v );
 
 }
 
 $( 'vFace' ).onclick = () => setView( 'face' );
 $( 'vHalf' ).onclick = () => setView( 'half' );
 $( 'vFull' ).onclick = () => setView( 'full' );
-let lightMode = 0;
-$( 'vLight' ).onclick = () => {
+$( 'vFar' ).onclick = () => setView( 'far' );
 
-	lightMode = ( lightMode + 1 ) % 3;
-	const a = [ [ 1.6, 2.6, 2.2 ], [ - 2.2, 2.0, 1.2 ], [ 0.4, 1.9, - 2.6 ] ][ lightMode ];
-	keyOffset.set( a[ 0 ], a[ 1 ] - 1.0, a[ 2 ] );
-
-};
-
-// emocije, hodanje (joystick), šetnja
+// emocije, pokreti (mocap), hodanje (joystick), šetnja
 document.querySelectorAll( '#emo button' ).forEach( b => b.onclick = () => setEmotion( b.dataset.e ) );
+document.querySelectorAll( '#act button' ).forEach( b => b.onclick = () => startEmote( b.dataset.a ) );
 $( 'vWalk' ).onclick = () => {
 
 	const on = $( 'joy' ).classList.toggle( 'hidden' ) === false;
 	$( 'vWalk' ).classList.toggle( 'on', on );
-	if ( on ) { setView( 'full' ); ch.auto = false; $( 'vAuto' ).classList.remove( 'on' ); }
+	ch.follow = on;
+	if ( on ) { if ( cam.goal.dist < 2 ) setView( 'full' ); ch.auto = false; $( 'vAuto' ).classList.remove( 'on' ); }
 
 };
 
@@ -353,7 +363,7 @@ $( 'vAuto' ).onclick = () => {
 
 	ch.auto = ! ch.auto;
 	$( 'vAuto' ).classList.toggle( 'on', ch.auto );
-	if ( ch.auto ) setView( 'full' );
+	if ( ch.auto && cam.goal.dist < 2 ) setView( 'full' );
 
 };
 
@@ -374,7 +384,7 @@ $( 'vAuto' ).onclick = () => {
 
 	joy.addEventListener( 'pointerdown', e => { id = e.pointerId; joy.setPointerCapture( id ); move( e ); e.stopPropagation(); } );
 	joy.addEventListener( 'pointermove', e => { if ( e.pointerId === id ) move( e ); } );
-	const end = e => { if ( e.pointerId !== id ) return; id = null; ch.input.set( 0, 0 ); knob.style.transform = ''; };
+	const end = e => { if ( e.pointerId !== id ) return; id = null; knob.style.transform = ''; ch.input.set( 0, 0 ); };
 	joy.addEventListener( 'pointerup', end );
 	joy.addEventListener( 'pointercancel', end );
 
@@ -391,22 +401,24 @@ renderer.domElement.addEventListener( 'pointermove', e => {
 	if ( ! pointers.has( e.pointerId ) ) return;
 	const [ x0, y0 ] = pointers.get( e.pointerId );
 	pointers.set( e.pointerId, [ e.clientX, e.clientY ] );
+	cam.touchT = 2;
 	if ( pointers.size === 1 ) {
 
 		cam.yaw -= ( e.clientX - x0 ) * 0.006;
-		cam.pitch = THREE.MathUtils.clamp( cam.pitch + ( e.clientY - y0 ) * 0.004, - 0.5, 0.6 );
+		cam.pitch = THREE.MathUtils.clamp( cam.pitch + ( e.clientY - y0 ) * 0.004, - 0.45, 1.1 );
 
 	} else if ( pointers.size === 2 ) {
 
 		const [ a, b ] = [ ...pointers.values() ];
 		const d = Math.hypot( a[ 0 ] - b[ 0 ], a[ 1 ] - b[ 1 ] );
-		if ( pinch0 ) cam.goal.dist = THREE.MathUtils.clamp( cam.goal.dist * pinch0 / d, 0.6, 7 );
+		if ( pinch0 ) cam.goal.dist = THREE.MathUtils.clamp( cam.goal.dist * pinch0 / d, 0.6, 18 );
 		pinch0 = d;
 
 	}
 
 } );
-addEventListener( 'wheel', e => { cam.goal.dist = THREE.MathUtils.clamp( cam.goal.dist * Math.exp( e.deltaY * 0.001 ), 0.6, 7 ); } );
+addEventListener( 'wheel', e => { cam.goal.dist = THREE.MathUtils.clamp( cam.goal.dist * Math.exp( e.deltaY * 0.001 ), 0.6, 18 ); } );
+
 
 // --- animacija: disanje, prebacivanje težine, hod, glava i oči (sakade), treptanje, emocije
 const _w = new THREE.Quaternion(), _p = new THREE.Quaternion(), _d = new THREE.Quaternion(), _v = new THREE.Vector3(), _e = new THREE.Vector3();
@@ -469,77 +481,155 @@ function setEmotion( n ) {
 
 }
 
-// --- hod: ciklus hoda po fazi (0 = dodir pete), krivulje kuka, koljena i gležnja iz biomehanike hoda
-const curve = keys => c => {
+// --- mocap animacije: miješanje stajanja, hoda i trčanja po brzini (s usklađenom fazom koraka) + jednokratni pokreti
+const mixer = new THREE.AnimationMixer( root );
+const KS = root.scale.x;
+const act = {};
+for ( const [ n, c ] of Object.entries( clips ) ) {
 
-	c -= Math.floor( c );
-	for ( let i = 1; i < keys.length; i ++ ) if ( c <= keys[ i ][ 0 ] ) {
+	const a = mixer.clipAction( c );
+	if ( ! c.userData.loop ) { a.setLoop( THREE.LoopOnce ); a.clampWhenFinished = true; }
+	act[ n ] = a;
 
-		const [ c0, v0 ] = keys[ i - 1 ], [ c1, v1 ] = keys[ i ];
-		const f = ( c - c0 ) / ( c1 - c0 );
-		return v0 + ( v1 - v0 ) * ( 0.5 - 0.5 * Math.cos( f * Math.PI ) );
+}
 
-	}
+const V_WALK = clips.walk.userData.speed * KS, V_RUN = clips.run.userData.speed * KS;
+for ( const n of [ 'idle', 'walk', 'run' ] ) { act[ n ].play(); act[ n ].setEffectiveWeight( 0 ); }
+act.walk.timeScale = act.run.timeScale = 0; // vrijeme hoda i trčanja postavlja faza koraka
+const loco = { phase: 0, idleW: 1, walkW: 0, runW: 0 };
+const emote = { name: null, w: 0, t: 0, out: false };
+function startEmote( n ) {
 
-	return keys[ 0 ][ 1 ];
+	if ( emote.name && emote.name !== n ) act[ emote.name ].stop();
+	emote.name = n; emote.t = 0; emote.out = false;
+	ch.auto = false; $( 'vAuto' ).classList.remove( 'on' );
+	act[ n ].reset().play();
+	act[ n ].setEffectiveWeight( emote.w );
+	document.querySelectorAll( '#act button' ).forEach( b => b.classList.toggle( 'on', b.dataset.a === n ) );
 
-};
-const HIP = curve( [ [ 0, 0.36 ], [ 0.15, 0.3 ], [ 0.5, - 0.2 ], [ 0.6, - 0.22 ], [ 0.75, 0.12 ], [ 0.88, 0.4 ], [ 1, 0.36 ] ] );
-const KNEE = curve( [ [ 0, 0.05 ], [ 0.15, 0.26 ], [ 0.4, 0.07 ], [ 0.56, 0.3 ], [ 0.72, 1.0 ], [ 0.86, 0.45 ], [ 0.97, 0.04 ], [ 1, 0.05 ] ] );
-const ANKLE = curve( [ [ 0, 0.06 ], [ 0.08, - 0.12 ], [ 0.4, 0.12 ], [ 0.6, - 0.38 ], [ 0.72, 0.05 ], [ 0.9, 0.08 ], [ 1, 0.06 ] ] );
-const footRestY = Math.min( bones.footL.getWorldPosition( new THREE.Vector3() ).y, bones.footR.getWorldPosition( new THREE.Vector3() ).y );
-const ch = { pos: new THREE.Vector3(), heading: 0, speed: 0, phase: 0, W: 0, input: new THREE.Vector2(), auto: false, yOff: 0 };
-const keysDown = new Set();
-addEventListener( 'keydown', e => keysDown.add( e.code ) );
-addEventListener( 'keyup', e => keysDown.delete( e.code ) );
+}
 
-const X = new THREE.Vector3( 1, 0, 0 ), Y = new THREE.Vector3( 0, 1, 0 ), Z = new THREE.Vector3( 0, 0, 1 );
+// --- kretanje: ulaz → željena brzina i smjer, okretanje ograničene brzine, sudari, granica kopna
+const X = new THREE.Vector3( 1, 0, 0 ), Y = new THREE.Vector3( 0, 1, 0 );
 const Xh = new THREE.Vector3(), Zh = new THREE.Vector3();
-const anim = { t: 0, blinkAt: 1.5, blink: - 1, sacc: new THREE.Vector3(), saccAt: 0.8, gaze: new THREE.Vector3(), head: new THREE.Vector3( 0, 1.6, 2 ), smile: 0.18, smileGoal: 0.18, moodAt: 3 };
-const rnd = ( a, b ) => a + Math.random() * ( b - a );
+const WP = [];
+for ( let i = 0; i < 10; i ++ ) {
+
+	const th = i / 10 * Math.PI * 2 - 1.6;
+	let r = 15.5 + 3 * Math.sin( i * 2.3 );
+	let x = CLEARING.x * 0.3 + Math.cos( th ) * r, z = Math.sin( th ) * r;
+	while ( ! island.walkable( x * 1.08, z * 1.08 ) && r > 4 ) { r -= 0.5; x = Math.cos( th ) * r; z = Math.sin( th ) * r; }
+	if ( island.colliders.every( ( [ cx, cz, cr ] ) => Math.hypot( x - cx, z - cz ) > cr + 1.2 ) ) WP.push( new THREE.Vector2( x, z ) );
+
+}
 
 function locomotion( dt ) {
 
-	// ulaz: joystick / tipke (u odnosu na kameru) ili automatska šetnja po krugu
 	let ix = ch.input.x, iy = ch.input.y;
 	if ( keysDown.has( 'KeyW' ) || keysDown.has( 'ArrowUp' ) ) iy += 1;
 	if ( keysDown.has( 'KeyS' ) || keysDown.has( 'ArrowDown' ) ) iy -= 1;
 	if ( keysDown.has( 'KeyA' ) || keysDown.has( 'ArrowLeft' ) ) ix -= 1;
 	if ( keysDown.has( 'KeyD' ) || keysDown.has( 'ArrowRight' ) ) ix += 1;
+	const shift = keysDown.has( 'ShiftLeft' ) || keysDown.has( 'ShiftRight' );
 	const dir = new THREE.Vector3();
-	let want = Math.min( 1, Math.hypot( ix, iy ) );
-	if ( want > 0.05 ) {
+	let want = Math.min( 1, Math.hypot( ix, iy ) ), target = 0;
+	if ( want > 0.08 ) {
 
 		const fwd = new THREE.Vector3( - Math.sin( cam.yaw ), 0, - Math.cos( cam.yaw ) ), right = new THREE.Vector3( Math.cos( cam.yaw ), 0, - Math.sin( cam.yaw ) );
 		dir.addScaledVector( fwd, iy ).addScaledVector( right, ix ).normalize();
+		// joystick: do 3/4 hod (brzina raste), dalje trčanje; tipkovnica: hod, Shift = trčanje
+		const keyb = ch.input.lengthSq() < 0.01;
+		target = keyb ? ( shift ? V_RUN : V_WALK ) : want < 0.78 ? THREE.MathUtils.mapLinear( want, 0.08, 0.78, 0.35, V_WALK ) : THREE.MathUtils.mapLinear( want, 0.78, 1, V_WALK, V_RUN );
+		if ( emote.name ) emote.out = true;
 
-	} else if ( ch.auto ) {
+	} else if ( ch.auto && WP.length ) {
 
-		const R = 2.2, p = ch.pos.clone().setY( 0 );
-		const r = p.length() || 1e-3;
-		dir.set( - p.z, 0, p.x ).normalize().addScaledVector( p.normalize(), ( R - r ) / R * - 1.5 ).normalize();
-		want = 0.85;
+		const p = WP[ ch.wp % WP.length ];
+		const dx = p.x - ch.pos.x, dz = p.y - ch.pos.z;
+		if ( Math.hypot( dx, dz ) < 1.2 ) ch.wp ++;
+		dir.set( dx, 0, dz ).normalize();
+		want = 1; target = V_WALK * 0.92;
 
 	}
 
-	const targetSpeed = want * 1.25;
-	ch.speed += ( targetSpeed - ch.speed ) * ( 1 - Math.exp( - dt * 3 ) );
-	if ( want > 0.05 ) {
+	if ( emote.name && ! emote.out ) target = 0;
+	// ubrzanje/kočenje; okretanje sporije pri većoj brzini
+	ch.speed += ( target - ch.speed ) * ( 1 - Math.exp( - dt * ( target > ch.speed ? 2.5 : 4 ) ) );
+	if ( ch.speed < 0.01 && target === 0 ) ch.speed = 0;
+	let turn = 0;
+	if ( want > 0.08 && target > 0 ) {
 
 		const th = Math.atan2( dir.x, dir.z );
 		let dh = th - ch.heading;
 		dh = Math.atan2( Math.sin( dh ), Math.cos( dh ) );
-		ch.heading += dh * ( 1 - Math.exp( - dt * 4 ) );
+		const maxRate = THREE.MathUtils.lerp( 5, 2.6, Math.min( 1, ch.speed / V_RUN ) );
+		turn = THREE.MathUtils.clamp( dh * 5, - maxRate, maxRate );
+		// iz mirovanja u obrnuti smjer: najprije se okreni pa kreni
+		if ( Math.abs( dh ) > 1.8 && ch.speed < 0.6 ) ch.speed *= 0.9;
 
 	}
 
-	ch.pos.x += Math.sin( ch.heading ) * ch.speed * dt;
-	ch.pos.z += Math.cos( ch.heading ) * ch.speed * dt;
-	ch.W += ( ( ch.speed > 0.08 ? 1 : 0 ) - ch.W ) * ( 1 - Math.exp( - dt * 5 ) );
-	// kadenca: ~1,35 m po ciklusu (dva koraka) pri normalnom hodu
-	ch.phase += ch.speed / 1.35 * dt;
+	ch.turn += ( turn - ch.turn ) * ( 1 - Math.exp( - dt * 10 ) );
+	ch.heading += ch.turn * dt;
+	// pomak + granica kopna (klizi uz obalu) + stabla, stijene, grmlje
+	const sx = Math.sin( ch.heading ) * ch.speed * dt, sz = Math.cos( ch.heading ) * ch.speed * dt;
+	const nx = ch.pos.x + sx, nz = ch.pos.z + sz;
+	if ( island.walkable( nx, nz ) ) ch.pos.set( nx, 0, nz );
+	else if ( island.walkable( nx, ch.pos.z ) ) ch.pos.x = nx;
+	else if ( island.walkable( ch.pos.x, nz ) ) ch.pos.z = nz;
+	else ch.speed *= 0.5;
+	for ( const [ cx, cz, cr ] of island.colliders ) {
+
+		const dx = ch.pos.x - cx, dz = ch.pos.z - cz, d = Math.hypot( dx, dz ), r = cr + 0.28;
+		if ( d < r && d > 1e-4 ) { ch.pos.x = cx + dx / d * r; ch.pos.z = cz + dz / d * r; }
+
+	}
+
+	// faza koraka: hod i trčanje počinju dodirom lijeve pete, pa se faze poklapaju
+	const r = THREE.MathUtils.clamp( ( ch.speed - V_WALK ) / ( V_RUN - V_WALK ), 0, 1 );
+	const cyc = THREE.MathUtils.lerp( ch.speed / V_WALK / clips.walk.duration, ch.speed / V_RUN / clips.run.duration, r );
+	loco.phase = ( loco.phase + Math.max( cyc, ch.speed > 0.02 ? 0.45 : 0 ) * dt ) % 1;
+	const m = THREE.MathUtils.smoothstep( ch.speed, 0.02, 0.5 );
+	loco.walkW = m * ( 1 - r ); loco.runW = m * r; loco.idleW = 1 - m;
 
 }
+
+// noge na neravnom tlu: tijelo se spusti za niže stopalo, više stopalo se podigne (IK dviju kostiju)
+const _h = new THREE.Vector3(), _k = new THREE.Vector3(), _ka = new THREE.Vector3(), _t = new THREE.Vector3(), _n = new THREE.Vector3(), _q2 = new THREE.Quaternion();
+const footBase = {};
+function worldRotQ( b, q ) {
+
+	b.parent.getWorldQuaternion( _p );
+	b.quaternion.premultiply( _p.clone().invert().multiply( q ).multiply( _p ) );
+
+}
+
+function legIK( s, lift ) {
+
+	if ( Math.abs( lift ) < 0.004 ) return;
+	const hip = bones[ 'upperleg01' + s ], knee = bones[ 'lowerleg01' + s ], foot = bones[ 'foot' + s ];
+	hip.getWorldPosition( _h ); knee.getWorldPosition( _k ); foot.getWorldPosition( _ka );
+	_t.copy( _ka ); _t.y += lift;
+	const a = _k.distanceTo( _h ), b = _ka.distanceTo( _k );
+	const c = THREE.MathUtils.clamp( _t.distanceTo( _h ), Math.abs( a - b ) + 1e-3, a + b - 1e-3 );
+	const KH = _h.clone().sub( _k ), KA = _ka.clone().sub( _k );
+	const cur = KH.angleTo( KA ), want = Math.acos( THREE.MathUtils.clamp( ( a * a + b * b - c * c ) / ( 2 * a * b ), - 1, 1 ) );
+	_n.crossVectors( KA, KH );
+	if ( _n.lengthSq() < 1e-10 ) _n.copy( Xh );
+	_n.normalize();
+	worldRotQ( knee, _q2.setFromAxisAngle( _n, cur - want ) );
+	knee.updateMatrixWorld( true );
+	foot.getWorldPosition( _ka );
+	_q2.setFromUnitVectors( _ka.sub( _h ).normalize(), _t.clone().sub( _h ).normalize() );
+	worldRotQ( hip, _q2 );
+	hip.updateMatrixWorld( true );
+
+}
+
+
+const anim = { t: 0, blinkAt: 1.5, blink: - 1, sacc: new THREE.Vector3(), saccAt: 0.8, gaze: new THREE.Vector3(), head: new THREE.Vector3( 0, 1.6, 2 ), smile: 0.18, smileGoal: 0.18, moodAt: 3, lean: 0, footY: { L: 0, R: 0 } };
+const rnd = ( a, b ) => a + Math.random() * ( b - a );
+const _gL = new THREE.Vector3(), _gR = new THREE.Vector3();
 
 function animate( dt ) {
 
@@ -548,104 +638,102 @@ function animate( dt ) {
 	const t = A.t;
 	for ( const [ n, q ] of Object.entries( rest ) ) bones[ n ].quaternion.copy( q );
 	locomotion( dt );
+
+	// težine: jednokratni pokret preuzima tijelo, kretanje dijeli ostatak
+	if ( emote.name ) {
+
+		const a = act[ emote.name ], dur = a.getClip().duration;
+		emote.t += dt;
+		if ( a.time > dur - 0.55 || ! a.isRunning() ) emote.out = true;
+		emote.w += ( ( emote.out ? 0 : 1 ) - emote.w ) * ( 1 - Math.exp( - dt * ( emote.out ? 4.5 : 5 ) ) );
+		if ( emote.out && emote.w < 0.01 ) { a.stop(); emote.name = null; emote.w = 0; document.querySelectorAll( '#act button' ).forEach( b => b.classList.remove( 'on' ) ); }
+		else a.setEffectiveWeight( emote.w );
+
+	}
+
+	const E = 1 - emote.w;
+	act.idle.setEffectiveWeight( loco.idleW * E );
+	act.walk.setEffectiveWeight( loco.walkW * E );
+	act.run.setEffectiveWeight( loco.runW * E );
+	act.walk.time = loco.phase * clips.walk.duration;
+	act.run.time = loco.phase * clips.run.duration;
+	mixer.update( dt );
+
+	// korijen: položaj na tlu + nagib u zavoj (centripetalno)
+	ch.y += ( island.groundAt( ch.pos.x, ch.pos.z ) - ch.y ) * ( 1 - Math.exp( - dt * 12 ) );
 	root.rotation.y = ch.heading;
-	root.position.set( ch.pos.x, 0, ch.pos.z );
+	root.position.set( ch.pos.x, ch.y, ch.pos.z );
 	Xh.set( 1, 0, 0 ).applyAxisAngle( Y, ch.heading );
 	Zh.set( 0, 0, 1 ).applyAxisAngle( Y, ch.heading );
-	const W = ch.W, idle = 1 - W;
+	A.lean += ( THREE.MathUtils.clamp( - ch.turn * ch.speed * 0.045, - 0.2, 0.2 ) - A.lean ) * ( 1 - Math.exp( - dt * 6 ) );
+	worldRot( 'root', Zh, A.lean );
+	worldRot( 'spine03', Zh, - A.lean * 0.4 );
 
-	// disanje (~15 udisaja u minuti) i spori pomak težine u mirovanju
-	const br = Math.sin( t * 1.6 );
-	const sway = ( Math.sin( t * 0.33 ) * 0.6 + Math.sin( t * 0.71 + 1 ) * 0.4 ) * idle;
-	worldRot( 'root', Zh, sway * 0.012 );
-	worldRot( 'spine05', Zh, - sway * 0.01 );
-
-	// hod
-	if ( W > 0.001 ) {
-
-		const cL = ch.phase, cR = ch.phase + 0.5;
-		const hL = HIP( cL ), hR = HIP( cR );
-		const st = Math.sin( 2 * Math.PI * ( cL - 0.05 ) ); // + lijeva noga nosi težinu
-		worldRot( 'root', Y, - 0.09 * ( hL - hR ) * W ); // zdjelica prati nogu naprijed
-		worldRot( 'root', Zh, 0.07 * st * W ); // kuk se podiže na strani oslonca
-		worldRot( 'root', Xh, 0.03 * W ); // blagi nagib naprijed
-		worldRot( 'spine04', Zh, - 0.05 * st * W );
-		worldRot( 'spine03', Y, 0.06 * ( hL - hR ) * W );
-		worldRot( 'spine01', Y, 0.05 * ( hL - hR ) * W );
-		worldRot( 'spine01', Xh, - 0.02 * W );
-		for ( const [ s, c, sgn ] of [ [ 'L', cL, 1 ], [ 'R', cR, - 1 ] ] ) {
-
-			worldRot( 'upperleg01' + s, Xh, - HIP( c ) * W );
-			worldRot( 'upperleg01' + s, Zh, sgn * 0.03 * W ); // noge malo prema sredini (hod "po liniji")
-			worldRot( 'lowerleg01' + s, Xh, KNEE( c ) * W );
-			worldRot( 'foot' + s, Xh, - ANKLE( c ) * W );
-			// ruke njišu suprotno od noge iste strane
-			const arm = HIP( c + 0.5 ) - 0.02;
-			worldRot( 'upperarm01' + s, Xh, - ( arm > 0 ? arm * 0.6 : arm * 0.35 ) * W ); // naprijed više nego natrag
-			worldRot( 'upperarm01' + s, Zh, sgn * 0.06 * W );
-			worldRot( 'lowerarm01' + s, Xh, ( - 0.18 - Math.max( 0, arm ) * 0.5 ) * W );
-
-		}
-
-		root.position.addScaledVector( Xh, 0.025 * st * W ); // bočni pomak prema nozi oslonca
-
-	}
-
+	// disanje (aditivno na mocap)
+	const br = Math.sin( t * 1.6 ) * ( 1 - Math.min( 1, ch.speed ) * 0.5 );
 	worldRot( 'spine03', Xh, - br * 0.012 );
 	worldRot( 'spine01', Xh, - br * 0.008 );
-	for ( const s of [ 'L', 'R' ] ) {
+	for ( const s of [ 'L', 'R' ] ) worldRot( 'clavicle' + s, Zh, br * 0.012 * ( s === 'L' ? 1 : - 1 ) );
 
-		const x = s === 'L' ? 1 : - 1;
-		worldRot( 'clavicle' + s, Zh, br * 0.012 * x );
-		worldRot( 'upperarm01' + s, Zh, ( - br * 0.01 + sway * 0.01 ) * x * idle );
-		worldRot( 'lowerarm01' + s, Xh, ( - 0.02 - br * 0.01 ) * idle );
-
-	}
-
-	// stopala na podu: spusti/podigni cijelo tijelo tako da niži gležanj bude na visini mirovanja
+	// stopala na terenu
 	root.updateMatrixWorld( true );
-	const ankle = Math.min( bones.footL.getWorldPosition( _v ).y, bones.footR.getWorldPosition( _e ).y );
-	ch.yOff += ( ( footRestY - ankle ) - ch.yOff ) * ( 1 - Math.exp( - dt * 20 ) );
-	root.position.y = ch.yOff;
+	// kamera prati kukove (u plesu se lik pomiče od točke kretanja)
+	bones.root.getWorldPosition( _t );
+	ch.focus.x += ( _t.x - ch.focus.x ) * ( 1 - Math.exp( - dt * 4 ) );
+	ch.focus.z += ( _t.z - ch.focus.z ) * ( 1 - Math.exp( - dt * 4 ) );
+	bones.eyeL.getWorldPosition( _gL ); bones.eyeR.getWorldPosition( _gR );
+	_gL.add( _gR ).multiplyScalar( 0.5 );
+	if ( eyeMid.lengthSq() === 0 ) eyeMid.copy( _gL ); else eyeMid.lerp( _gL, 1 - Math.exp( - dt * 5 ) );
+	const g0 = ch.y;
+	bones.footL.getWorldPosition( _gL ); bones.footR.getWorldPosition( _gR );
+	const dL = island.groundAt( _gL.x, _gL.z ) - g0, dR = island.groundAt( _gR.x, _gR.z ) - g0;
+	A.footY.L += ( THREE.MathUtils.clamp( dL, - 0.3, 0.3 ) - A.footY.L ) * ( 1 - Math.exp( - dt * 15 ) );
+	A.footY.R += ( THREE.MathUtils.clamp( dR, - 0.3, 0.3 ) - A.footY.R ) * ( 1 - Math.exp( - dt * 15 ) );
+	const drop = Math.min( 0, A.footY.L, A.footY.R );
+	if ( drop < - 0.003 ) { root.position.y += drop; root.updateMatrixWorld( true ); }
+	legIK( 'L', A.footY.L - drop );
+	legIK( 'R', A.footY.R - drop );
 
 	// emocija: glatki prijelaz težina izraza
-	const E = EMO[ emo.name ];
+	const EM = EMO[ emo.name ];
 	const kE = 1 - Math.exp( - dt * 6 );
-	for ( const n of new Set( [ ...Object.keys( emo.w ), ...Object.keys( E.f ) ] ) ) emo.w[ n ] = ( emo.w[ n ] || 0 ) + ( ( E.f[ n ] || 0 ) - ( emo.w[ n ] || 0 ) ) * kE;
-	emo.pitch += ( ( E.pitch || 0 ) - emo.pitch ) * kE;
-	emo.tilt += ( ( E.tilt || 0 ) - emo.tilt ) * kE;
-	emo.gazeDown += ( ( E.gazeDown || 0 ) - emo.gazeDown ) * kE;
-	emo.laugh += ( ( E.laugh || 0 ) - emo.laugh ) * kE;
+	for ( const n of new Set( [ ...Object.keys( emo.w ), ...Object.keys( EM.f ) ] ) ) emo.w[ n ] = ( emo.w[ n ] || 0 ) + ( ( EM.f[ n ] || 0 ) - ( emo.w[ n ] || 0 ) ) * kE;
+	emo.pitch += ( ( EM.pitch || 0 ) - emo.pitch ) * kE;
+	emo.tilt += ( ( EM.tilt || 0 ) - emo.tilt ) * kE;
+	emo.gazeDown += ( ( EM.gazeDown || 0 ) - emo.gazeDown ) * kE;
+	emo.laugh += ( ( EM.laugh || 0 ) - emo.laugh ) * kE;
 	emo.amount += ( ( emo.name === 'mir' ? 0 : 1 ) - emo.amount ) * kE;
 
-	// pogled: glava polako prati kameru (u hodu gleda naprijed), oči brže, uz male sakade
+	// pogled: glava prati kameru kad je ispred lica (u hodu gleda naprijed), oči brže, uz sakade
 	A.saccAt -= dt;
 	if ( A.saccAt < 0 ) {
 
 		A.saccAt = Math.random() < 0.7 ? rnd( 0.4, 1.6 ) : rnd( 2, 4 );
 		A.sacc.set( rnd( - 0.03, 0.03 ), rnd( - 0.02, 0.02 ), 0 );
-		if ( ! CAPTURE && Math.random() < 0.08 ) A.sacc.set( rnd( - 0.25, 0.25 ), rnd( - 0.12, 0.06 ), 0 ); // pogled na trenutak ustranu
+		if ( ! CAPTURE && Math.random() < 0.08 ) A.sacc.set( rnd( - 0.25, 0.25 ), rnd( - 0.12, 0.06 ), 0 );
 
 	}
 
+	root.updateMatrixWorld( true );
 	const eyeP = bones.head.getWorldPosition( new THREE.Vector3() );
 	let target = camera.position.clone().add( A.sacc.clone().applyQuaternion( camera.quaternion ).multiplyScalar( camera.position.distanceTo( cam.target ) ) );
 	const toCam = target.clone().sub( eyeP ).setY( 0 ).normalize();
-	const ahead = eyeP.clone().addScaledVector( Zh, 4 ).setY( eyeP.y - 0.4 );
-	// kamera iza leđa ili hod: gleda naprijed
-	const camFront = THREE.MathUtils.smoothstep( toCam.dot( Zh ), - 0.1, 0.35 ) * ( 1 - W * 0.85 );
+	const ahead = eyeP.clone().addScaledVector( Zh, 4 ).setY( eyeP.y - 0.35 );
+	const moving = Math.min( 1, ch.speed / 0.6 );
+	const camFront = THREE.MathUtils.smoothstep( toCam.dot( Zh ), - 0.1, 0.35 ) * ( 1 - moving * 0.85 ) * ( 1 - THREE.MathUtils.smoothstep( camera.position.distanceTo( eyeP ), 6, 14 ) );
 	target = ahead.lerp( target, camFront );
 	target.y -= emo.gazeDown * eyeP.distanceTo( target );
 	if ( ! A.started ) { A.started = true; A.gaze.copy( target ); A.head.copy( target ); }
 	A.gaze.lerp( target, 1 - Math.exp( - dt * 25 ) );
 	A.head.lerp( target, 1 - Math.exp( - dt * 2.2 ) );
-	lookAt( 'neck01', A.head, 0.25, 0.6 );
-	lookAt( 'neck02', A.head, 0.3, 0.6 );
-	lookAt( 'head', A.head, 0.6, 0.6 );
+	const look = 1 - emote.w * 0.85; // pokret (naklon, ples) vodi glavu sam
+	lookAt( 'neck01', A.head, 0.25 * look, 0.6 );
+	lookAt( 'neck02', A.head, 0.3 * look, 0.6 );
+	lookAt( 'head', A.head, 0.6 * look, 0.6 );
 	const laughBob = emo.laugh * ( Math.sin( t * 13 ) * 0.5 + 0.5 );
 	worldRot( 'neck02', Xh, emo.pitch * 0.5 );
 	worldRot( 'head', Xh, emo.pitch * 0.5 - laughBob * 0.05 );
-	worldRot( 'head', Zh, Math.sin( t * 0.5 ) * 0.025 + emo.tilt );
+	worldRot( 'head', Zh, ( Math.sin( t * 0.5 ) * 0.025 + emo.tilt ) * look );
 	lookAt( 'eyeL', A.gaze, 1, 0.45 );
 	lookAt( 'eyeR', A.gaze, 1, 0.45 );
 	worldRot( 'spine01', Xh, - laughBob * 0.03 );
@@ -670,30 +758,43 @@ function animate( dt ) {
 	}
 
 	addF( 'eyeBlinkLeft', bl + 0.1 ); addF( 'eyeBlinkRight', bl + 0.1 );
+	// na suncu malo zaškilji
+	addF( 'eyeSquintLeft', 0.12 ); addF( 'eyeSquintRight', 0.12 );
 
-	// raspoloženje u mirovanju: blagi osmijeh koji se mijenja (slabi kad je uključena emocija)
+	// raspoloženje: blagi osmijeh koji se mijenja (slabi kad je uključena emocija); veseli pokreti = osmijeh
 	A.moodAt -= dt;
-	if ( A.moodAt < 0 ) { A.moodAt = rnd( 3, 7 ); A.smileGoal = Math.random() < 0.3 ? rnd( 0.45, 0.65 ) : rnd( 0.1, 0.25 ); }
-	A.smile += ( A.smileGoal - A.smile ) * ( 1 - Math.exp( - dt * 1.5 ) );
+	if ( A.moodAt < 0 ) { A.moodAt = rnd( 3, 7 ); A.smileGoal = Math.random() < 0.3 ? rnd( 0.45, 0.65 ) : rnd( 0.15, 0.3 ); }
+	const happy = emote.name && emote.name !== 'bow' ? 0.5 * emote.w : 0;
+	A.smile += ( Math.max( A.smileGoal, happy ) - A.smile ) * ( 1 - Math.exp( - dt * 1.5 ) );
 	const sm = A.smile * ( 1 - emo.amount );
 	addF( 'mouthSmileLeft', sm ); addF( 'mouthSmileRight', sm * 0.92 );
 	addF( 'cheekSquintLeft', sm * 0.35 ); addF( 'cheekSquintRight', sm * 0.3 );
 	addF( 'eyeSquintLeft', sm * 0.2 ); addF( 'eyeSquintRight', sm * 0.2 );
 	addF( 'browInnerUp', ( 0.08 + Math.max( 0, Math.sin( t * 0.4 ) ) * 0.12 ) * ( 1 - emo.amount ) );
-	addF( 'jawOpen', emo.laugh * ( Math.sin( t * 13 ) * 0.5 + 0.5 ) * 0.12 );
-	addF( 'mouthClose', 0.0 );
+	addF( 'jawOpen', emo.laugh * ( Math.sin( t * 13 ) * 0.5 + 0.5 ) * 0.12 + Math.min( 1, ch.speed / V_RUN ) * 0.08 ); // u trčanju diše na usta
 	for ( const [ n, v ] of Object.entries( emo.w ) ) addF( n, v * EMO_GAIN );
 	applyFace();
 
-	// svjetlo i sjena prate lik
-	key.target.position.set( ch.pos.x, 1.0, ch.pos.z );
-	key.position.copy( key.target.position ).add( keyOffset );
-	rim.target.position.set( ch.pos.x, 1.4, ch.pos.z );
-	rim.position.copy( rim.target.position ).add( rimOffset );
-	skinKeyDir.value.copy( keyOffset ).normalize();
+	// kamera: u hodu s joystickom polako ide iza leđa (osim dok je korisnik okreće)
+	cam.touchT -= dt;
+	if ( ch.follow && ch.speed > 0.3 && cam.touchT < 0 && pointers.size === 0 ) {
+
+		let dy = ch.heading + Math.PI - cam.yaw;
+		dy = Math.atan2( Math.sin( dy ), Math.cos( dy ) );
+		cam.yaw += dy * ( 1 - Math.exp( - dt * 0.9 * Math.min( 1, ch.speed ) ) );
+
+	}
+
+	// sunce i punjenje prate lik (sjena visoke rezolucije oko nje)
+	_t.set( ch.pos.x, ch.y + 1, ch.pos.z );
+	island.update( _t, camera );
+	rim.target.position.copy( _t );
+	rim.position.copy( _t ).add( rimOffset );
+	skinKeyDir.value.copy( SUN_DIR );
 	skinRimDir.value.copy( rimOffset ).normalize();
 
 }
+
 
 // --- post: TRAA (glatki rubovi kose), blagi bloom, vinjeta
 const pipeline = new THREE.RenderPipeline( renderer );
@@ -717,7 +818,7 @@ if ( ! off.includes( 'ao' ) ) {
 }
 
 const aa = off.includes( 'aa' ) ? lit : traa( lit, depth, scenePass.getTextureNode( 'velocity' ), camera );
-const bl = bloom( aa, 0.12, 0.4, 1.2 );
+const bl = off.includes( 'bloom' ) ? vec3( 0 ) : bloom( aa, 0.12, 0.4, 1.2 );
 const vig = smoothstep( 1.25, 0.35, length( screenUV.sub( 0.5 ).mul( vec3( 1.0, 1.25, 0 ).xy ) ) );
 const grain = hash( screenUV.x.mul( 1931.7 ).add( screenUV.y.mul( 7919.3 ) ).add( time.mul( 61.1 ) ) ).sub( 0.5 ).mul( 0.012 );
 pipeline.outputNode = vec4( aa.rgb.add( bl.rgb ).mul( mix( 0.55, 1.0, vig ) ).add( grain ), 1 );
@@ -736,11 +837,12 @@ setLoad( 1 );
 $( 'loading' ).classList.add( 'hidden' );
 $( 'ui' ).classList.remove( 'hidden' );
 $( 'emo' ).classList.remove( 'hidden' );
+$( 'act' ).classList.remove( 'hidden' );
 $( 'dbg' ).textContent = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2';
 
 const clock = new THREE.Timer();
 let fpsT = 0, fpsN = 0;
-window.__lik = { faceMask, ch, emo, setEmotion, EMO, hair, fwdLocal, anim, face, animate, bones, rest, THREE, renderer, scene, camera, root, meshes, cam, setView, updateCamera, key, rim };
+window.__lik = { island, act, loco, emote, startEmote, mixer, clips, faceMask, ch, emo, setEmotion, EMO, hair, fwdLocal, anim, face, animate, bones, rest, THREE, renderer, scene, camera, root, meshes, cam, setView, updateCamera, key, rim };
 window.__capture = async ( frames = 1 ) => {
 
 	for ( let i = 0; i < frames; i ++ ) {

@@ -422,7 +422,7 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 
 	};
 
-	return { mesh, update, strands: nS, DITHER, PXMIN, unit };
+	return { mesh, update, strands: nS, DITHER, PXMIN, unit, keyCol, rimCol, ambient };
 
 }
 

@@ -7,15 +7,25 @@ kraj ognjišta, sunce zađe, upali se vatra i izađu zvijezde. Napredak se sprem
 
 Prijašnja igra, **Krila sumraka** (letenje jedrilicom), nalazi se u mapi [`krila/`](krila/).
 
-**Lik** ([`lik/`](lik/)) je pokušaj fotorealističnog animiranog lika u stvarnom vremenu:
+**Lik na otoku** ([`lik/`](lik/)) je pokušaj fotorealističnog animiranog lika u stvarnom vremenu:
 plavokosa djevojka (21 g.) napravljena u headless Blenderu s MPFB-om (MakeHuman, CC0), s
-52 ARKit izraza lica i kosturom od 163 kosti. U pregledniku: kosa od ~30 000 vlasi generiranih iz
-frizure (Kajiya-Kay odsjaji), koža s mikroreljefom, oči s lakom, GTAO, TRAA, studijsko HDR svjetlo.
-Animacija: disanje, prebacivanje težine, treptanje, sakade, glava i oči prate kameru, osmijeh,
-devet emocija (ARKit kombinacije + držanje glave) i proceduralni hod (krivulje kuka, koljena i
-gležnja, njihanje zdjelice i ruku, stopala na podu) s joystickom / WASD ili automatskom šetnjom.
-Model se gradi skriptama u headless Blenderu (oblik lica i tijela su MPFB "targeti").
-Parametri: `?webgl`, `?hair=N` (broj vlasi, 0 = bez), `?no=ao,aa,cards`, `?bump=0.35`.
+52 ARKit izraza lica i kosturom od 163 kosti, na malom otoku (~50 m): teren s fotoskeniranim
+slojevima (pijesak, trava, zemlja, stijena), vlati trave, more s valovima i prozirnošću, nebo iz
+HDR fotografije (Poly Haven, CC0), drvo, grmlje, stijene, mol i ognjište.
+Kosa od ~30 000 vlasi (Kajiya-Kay), koža s raspršenjem i mikroreljefom, oči s lakom, GTAO, TRAA.
+
+Animacije tijela su **motion capture** snimke iz skupa
+[Bandai Namco Research Motiondataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset)
+(© Bandai Namco Research Inc., licenca **CC BY-NC 4.0**, samo nekomercijalno), prenesene na MPFB
+kostur vlastitom skriptom (kalibracija smjerova kostiju, prijenos rotacija u svjetskom prostoru,
+raspodjela uvijanja podlaktice, ispravak neutralnog položaja glave, petlje sa spojenim šavom).
+Stajanje, hod i trčanje miješaju se po brzini s usklađenom fazom koraka (petlje počinju dodirom
+lijeve pete); jednokratni pokreti: mahanje, naklon, pokazivanje, navijanje, ples (30 s).
+Povrh mocapa: noge na neravnom tlu (IK dviju kostiju, tijelo se spusti za niže stopalo), nagib u
+zavoju, disanje, pogled i glava prate kameru, treptanje, devet emocija lica, osmijeh.
+Upravljanje: joystick (do 3/4 hod, dalje trčanje) ili WASD (+Shift trčanje), automatska šetnja,
+kamera iz trećeg lica (prati kukove, ne ulazi u tlo, u hodu ide iza leđa).
+Parametri: `?webgl`, `?lite`, `?hair=N` (broj vlasi, 0 = bez), `?no=ao,aa,bloom,fog,cards`.
 
 ## Grafika
 

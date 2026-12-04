@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<title>Skrivena uvala</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Uvala">
+<meta name="theme-color" content="#14100c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+	:root { --gold: #ffd59a; --ink: #fffaf2; }
+	* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+	html, body { margin: 0; height: 100%; overflow: hidden; background: #14100c; color: var(--ink);
+		font-family: -apple-system, "SF Pro Display", system-ui, sans-serif; -webkit-user-select: none; user-select: none;
+		-webkit-touch-callout: none; overscroll-behavior: none; touch-action: none; }
+	#app canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+	#touch { position: fixed; inset: 0; z-index: 2; }
+	.hidden { display: none !important; }
+
+	#stick { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity .2s; }
+	#stick.on { opacity: 1; }
+	#stick .ring { position: absolute; width: 130px; height: 130px; left: -65px; top: -65px; border-radius: 50%;
+		border: 1.5px solid rgba(255,240,220,.3); background: radial-gradient(circle, rgba(255,240,220,.06), rgba(255,240,220,0) 70%); }
+	#knob { position: absolute; left: 0; top: 0; }
+	#knob::after { content: ""; position: absolute; width: 40px; height: 40px; left: -20px; top: -20px; border-radius: 50%;
+		background: radial-gradient(circle at 40% 35%, rgba(255,250,240,.75), rgba(255,225,190,.35)); }
+
+	#hud { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+	.top { position: absolute; left: 0; right: 0; top: max(12px, env(safe-area-inset-top)); display: flex; justify-content: center; }
+	.pill { display: flex; align-items: center; gap: 10px; padding: 7px 16px 7px 12px; border-radius: 999px;
+		background: rgba(20, 14, 10, .28); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3);
+		border: 1px solid rgba(255,240,220,.14); }
+	.pill .label { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; opacity: .7; }
+	#count { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+	.compass { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid rgba(255,220,170,.8); position: relative; }
+	.compass::after { content: ""; position: absolute; left: 7px; top: 2px; width: 0; height: 0; border-left: 2px solid transparent;
+		border-right: 2px solid transparent; border-bottom: 6px solid #ffb873; }
+	#hudCount.pulse { animation: pulse 1.2s ease-out; }
+	@keyframes pulse { 0% { transform: scale(1); } 20% { transform: scale(1.12); box-shadow: 0 0 30px rgba(255,200,130,.6); } 100% { transform: scale(1); } }
+	#pauseBtn { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); pointer-events: auto;
+		width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255,240,220,.18); background: rgba(20,14,10,.28);
+		-webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); color: var(--ink); font-size: 13px; letter-spacing: 1px; }
+
+	/* pismo */
+	#card { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 10px); transform: translate(-50%, 16px);
+		width: min(560px, 86vw); padding: 14px 20px 16px; border-radius: 16px; opacity: 0; transition: opacity .9s, transform .9s;
+		background: linear-gradient(180deg, rgba(250,240,220,.9), rgba(236,222,196,.9)); color: #3a2a1a;
+		box-shadow: 0 12px 40px rgba(0,0,0,.35); font-family: "Iowan Old Style", "Palatino", Georgia, serif; }
+	#card.on { opacity: 1; transform: translate(-50%, 0); }
+	#cardTitle { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; font-family: -apple-system, system-ui, sans-serif; opacity: .65; margin-bottom: 6px; }
+	#cardText { font-size: 16px; line-height: 1.45; font-style: italic; }
+	#toast { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 56px); transform: translate(-50%, -6px);
+		padding: 8px 16px; border-radius: 999px; background: rgba(20,14,10,.34); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+		font-size: 13.5px; white-space: nowrap; opacity: 0; transition: opacity .6s, transform .6s; }
+	#toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+	/* ekrani */
+	.screen { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center;
+		text-align: center; padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom); }
+	#menu { background: radial-gradient(ellipse at 50% 45%, rgba(20,12,8,.12) 0%, rgba(20,12,8,.55) 100%); text-shadow: 0 1px 14px rgba(20,10,5,.6); }
+	h1 { font-family: "Iowan Old Style", "Palatino", Georgia, serif; font-weight: 400; font-size: clamp(34px, min(9vw, 13vh), 82px);
+		letter-spacing: .06em; margin: 0; line-height: 1; color: #fff6ea; }
+	.sub { margin: min(14px, 2.4vh) 0 min(24px, 4vh); opacity: .88; font-size: 15px; line-height: 1.5; max-width: 470px; }
+	.btn { pointer-events: auto; border: 0; border-radius: 999px; padding: min(15px, 3vh) 46px; font-size: 18px; font-weight: 600; letter-spacing: .04em;
+		color: #2b1a0c; background: linear-gradient(180deg, #fff1da, #ffc98a); box-shadow: 0 10px 40px rgba(255,170,90,.35), inset 0 1px 0 rgba(255,255,255,.7); }
+	.btn:active { transform: scale(.97); }
+	.link { pointer-events: auto; margin-top: 14px; background: none; border: 0; color: var(--ink); opacity: .72; font-size: 14px;
+		text-decoration: underline; text-underline-offset: 4px; }
+	.stat { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; opacity: .75; margin-top: 10px; min-height: 14px; }
+	.hint { margin-top: min(18px, 3vh); font-size: 12.5px; opacity: .72; line-height: 1.6; }
+	@media (max-height: 460px) { #menu .hint { display: none; } #menu .sub { margin: 8px 0 14px; } }
+	#pause { background: rgba(20,12,8,.5); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+	#pause h2 { font-family: "Iowan Old Style", Georgia, serif; font-weight: 400; font-size: 36px; margin: 0 0 18px; }
+	.opt { margin-top: 18px; font-size: 13px; opacity: .85; display: flex; gap: 10px; align-items: center; }
+	.opt input { width: 160px; accent-color: #ffc98a; }
+
+	#loading { background: #14100c; z-index: 8; }
+	#loading h1 { font-size: 34px; }
+	#loading .bar { width: 220px; height: 3px; margin-top: 18px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+	#loadBar { height: 100%; width: 0; background: var(--gold); transition: width .3s; }
+	#loadText { font-size: 13px; opacity: .7; margin-top: 12px; }
+	#loading .note { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); font-size: 11.5px; opacity: .45; }
+	#dbg { position: fixed; left: max(10px, env(safe-area-inset-left)); bottom: max(6px, env(safe-area-inset-bottom)); z-index: 7;
+		font: 10px ui-monospace, monospace; opacity: .4; pointer-events: none; }
+	#err { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 20; background: rgba(140,20,20,.92); color: #fff; padding: 12px;
+		border-radius: 10px; font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 45vh; overflow: auto; }
+</style>
+<script>
+	window.__showError = function ( e ) {
+
+		var el = document.getElementById( 'err' );
+		if ( ! el ) return;
+		el.classList.remove( 'hidden' );
+		el.textContent += ( e && ( e.stack || e.message ) || String( e ) ) + '\n\n';
+		if ( ! document.getElementById( 'tryGL' ) && location.search.indexOf( 'webgl' ) < 0 ) {
+
+			var a = document.createElement( 'a' );
+			a.id = 'tryGL';
+			a.href = '?webgl';
+			a.textContent = '→ Pokušaj s WebGL načinom';
+			a.style.cssText = 'display:block;color:#ffd9a0;font-weight:bold;margin-bottom:8px';
+			el.prepend( a );
+
+		}
+
+	};
+	window.addEventListener( 'error', function ( e ) { window.__showError( e.error || e.message ); } );
+	window.addEventListener( 'unhandledrejection', function ( e ) { window.__showError( e.reason ); } );
+</script>
+<script type="importmap">
+{
+	"imports": {
+		"three": "./lib/three/three.webgpu.js",
+		"three/webgpu": "./lib/three/three.webgpu.js",
+		"three/tsl": "./lib/three/three.tsl.js",
+		"three/addons/": "./lib/addons/"
+	}
+}
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div id="touch"></div>
+<div id="stick"><div class="ring"></div><div id="knob"></div></div>
+
+<div id="hud" class="hidden">
+	<div class="top">
+		<div class="pill" id="hudCount"><div class="compass"></div><div><div class="label">Mornarove stvari</div><div id="count">0 / 7</div></div></div>
+	</div>
+	<div id="toast"></div>
+	<button id="pauseBtn" aria-label="Pauza">II</button>
+	<div id="card"><div id="cardTitle"></div><div id="cardText"></div></div>
+</div>
+
+<div id="menu" class="screen hidden">
+	<h1>Skrivena uvala</h1>
+	<p class="sub">Topla večer na jadranskoj obali. Stari mornar ostavio je sedam svojih stvari po uvali – pronađi ih prije nego sunce zađe.</p>
+	<button class="btn" id="play">Istraži</button>
+	<div class="stat" id="menuProgress"></div>
+	<button class="link hidden" id="restart">Počni ispočetka</button>
+	<div class="hint">Lijevi palac: hodanje · desni palac: pogled<br>Na računalu: W A S D i povlačenje mišem · najljepše sa slušalicama</div>
+</div>
+
+<div id="pause" class="screen hidden">
+	<h2>Pauza</h2>
+	<button class="btn" id="resume">Nastavi</button>
+	<label class="opt">Osjetljivost pogleda <input type="range" id="sens" min="0.4" max="2" step="0.05" value="1"></label>
+	<button class="link" id="pauseMenu">Izbornik</button>
+</div>
+
+<div id="loading" class="screen">
+	<h1>Skrivena uvala</h1>
+	<div class="bar"><div id="loadBar"></div></div>
+	<div id="loadText">Učitavam…</div>
+	<div class="note">Fotoskenirani modeli i teksture: Poly Haven (CC0)</div>
+</div>
+
+<div id="dbg"><span id="backend">…</span> · <span id="fps"></span></div>
+<div id="err" class="hidden"></div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

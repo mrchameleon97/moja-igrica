@@ -1,0 +1,10 @@
+{
+  "name": "Skrivena uvala",
+  "short_name": "Uvala",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#120c1c",
+  "theme_color": "#120c1c",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+}

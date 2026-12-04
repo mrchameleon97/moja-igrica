@@ -8,7 +8,7 @@ kraj ognjišta, sunce zađe, upali se vatra i izađu zvijezde. Napredak se sprem
 Prijašnja igra, **Krila sumraka** (letenje jedrilicom), nalazi se u mapi [`krila/`](krila/).
 
 **Lik na otoku** ([`lik/`](lik/)) je pokušaj fotorealističnog animiranog lika u stvarnom vremenu:
-plavokosa djevojka (21 g.) napravljena u headless Blenderu s MPFB-om (MakeHuman, CC0), s
+plavokosa djevojka (21 g., bijela majica, traperice, tenisice) napravljena u headless Blenderu s MPFB-om (MakeHuman, CC0), s
 52 ARKit izraza lica i kosturom od 163 kosti, na malom otoku (~50 m): teren s fotoskeniranim
 slojevima (pijesak, trava, zemlja, stijena), vlati trave, more s valovima i prozirnošću, nebo iz
 HDR fotografije (Poly Haven, CC0), drvo, grmlje, stijene, mol i ognjište.
@@ -19,8 +19,10 @@ Animacije tijela su **motion capture** snimke iz skupa
 (© Bandai Namco Research Inc., licenca **CC BY-NC 4.0**, samo nekomercijalno), prenesene na MPFB
 kostur vlastitom skriptom (kalibracija smjerova kostiju, prijenos rotacija u svjetskom prostoru,
 raspodjela uvijanja podlaktice, ispravak neutralnog položaja glave, petlje sa spojenim šavom).
-Stajanje, hod i trčanje miješaju se po brzini s usklađenom fazom koraka (petlje počinju dodirom
-lijeve pete); jednokratni pokreti: mahanje, naklon, pokazivanje, navijanje, ples (30 s).
+Hod i trčanje (prirodan stil) miješaju se po brzini s usklađenom fazom koraka koja točno prati brzinu
+(stopala ne klize), u okretu na mjestu lik napravi korake; stajanje je proceduralno prebacivanje težine
+s noge na nogu (stopala drži IK); jednokratni pokreti: mahanje, naklon, pokazivanje, navijanje, ples
+(21 s) – pomak i okret na kraju pokreta prelaze na lik pa se ne vraća klizanjem.
 Povrh mocapa: noge na neravnom tlu (IK dviju kostiju, tijelo se spusti za niže stopalo), nagib u
 zavoju, disanje, pogled i glava prate kameru, treptanje, devet emocija lica, osmijeh.
 Upravljanje: joystick (do 3/4 hod, dalje trčanje) ili WASD (+Shift trčanje), automatska šetnja,

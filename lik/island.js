@@ -509,7 +509,7 @@ export async function createIsland( renderer, scene, { onProgress, lite = false 
 	for ( let t = 0, made = 0; made < 34 && t < 2000; t ++ ) {
 
 		const x = ( rand() - 0.5 ) * 50, z = ( rand() - 0.5 ) * 50, h = heightAt( x, z );
-		if ( h < 1.2 || Math.hypot( x - CLEARING.x, z - CLEARING.z ) < CLEARING.r + 1.5 || normalAt( x, z ).y < 0.9 ) continue;
+		if ( h < 1.2 || Math.hypot( x - CLEARING.x, z - CLEARING.z ) < CLEARING.r + 3.5 || normalAt( x, z ).y < 0.9 ) continue;
 		const k = keys[ made % 3 ], s = k === 'shrub_sorrel_01' ? 0.8 + rand() * 0.5 : 0.7 + rand() * 0.6;
 		shrubs[ k ].push( trs( x, h - 0.05, z, rand() * 6.28, s ) );
 		if ( k !== 'shrub_sorrel_01' ) colliders.push( [ x, z, 0.45 * s ] );

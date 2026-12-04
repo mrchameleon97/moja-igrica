@@ -20,18 +20,18 @@ def findloop(Q,T,lmin,lmax,skip=10):
             if d<best[0]: best=(d,a,b)
     return best
 CLIPS=[ # ime, datoteka, f0, f1, način, (lmin,lmax) za petlju
- ('idle','dataset-1_dance-short_normal_001',0,270,'loop',(150,255)),
- ('walk','dataset-2_walk_feminine_001',0,250,'loop',(26,46)),
- ('run','dataset-2_run_feminine_020',0,90,'loop',(16,28)),
- ('wave','dataset-2_wave-right-hand_feminine_001',0,220,'once',None),
- ('bow','dataset-1_bow_feminine_001',0,140,'once',None),
- ('guide','dataset-1_guide_feminine_001',0,170,'once',None),
- ('cheer','dataset-2_raise-up-both-hands_feminine_001',0,71,'once',None),
- ('dance','dataset-1_dance-short_normal_001',530,1860,'once',None),
+ ('idle','dataset-2_wave-right-hand_normal_001',0,1,'proc',None),
+ ('walk','dataset-2_walk_normal_004',0,285,'loop',(26,46)),
+ ('run','dataset-2_run_normal_022',0,100,'loop',(16,28)),
+ ('wave','dataset-2_wave-right-hand_normal_001',0,187,'once',None),
+ ('bow','dataset-1_bow_normal_001',0,138,'once',None),
+ ('guide','dataset-1_guide_normal_001',0,86,'once',None),
+ ('cheer','dataset-2_raise-up-both-hands_youthful_001',0,61,'once',None),
+ ('dance','dataset-1_dance-long_normal_001',450,1250,'once',None),
 ]
 # neutralna glava: prosjek vrata i glave u hodu (gleda naprijed) = poza mirovanja modela
 NECK=['neck01','neck02','neck03','head']
-_m,_Q,_T,_y=r.bake('dataset-2_walk_feminine_001',0,250,'loop')
+_m,_Q,_T,_y=r.bake('dataset-2_walk_normal_004',0,285,'loop')
 CORR={}
 for nm in NECK:
     qs=np.array([q[nm]*(1 if np.dot(q[nm],_Q[0][nm])>=0 else -1) for q in _Q]);A=qs.mean(0);A/=np.linalg.norm(A)
@@ -46,11 +46,13 @@ for name,fn,f0,f1,mode,lr in CLIPS:
     if only and name not in only: continue
     if name=='dance':  # kraj plesa: kad se plesačica vrati blizu početnog mjesta i smjera
         m,R,P=r.load(fn);h=m.idx['Hips'];fa=np.unwrap([r.facing(m,P,f) for f in range(len(P))])
-        c=[np.linalg.norm(P[f,h,[0,2]]-P[f0,h,[0,2]])/100+0.4*abs(fa[f]-fa[f0]) for f in range(f0+600,min(f1,len(P)))]
+        c=[np.linalg.norm(P[f,h,[0,2]]-P[f0,h,[0,2]])/100+0.4*abs(np.angle(np.exp(1j*(fa[f]-fa[f0])))) for f in range(f0+600,min(f1,len(P)))]
         f1=f0+600+int(np.argmin(c));print('ples do',f1,'odmak %.2f'%min(c))
-    m,Q,T,yl=r.bake(fn,f0,f1,mode)
+    if mode=='proc':
+        import procidle;m,Q,T=procidle.make(fn,f0)
+    else: m,Q,T,yl=r.bake(fn,f0,f1,mode)
     fixneck(Q)
-    info={'name':name,'loop':mode=='loop'}
+    info={'name':name,'loop':mode in('loop','proc')}
     if mode=='loop':
         d,a,b=findloop(Q,T,*lr);n=b-a
         disp=T[b]-T[a];k=min(8,a)
@@ -66,6 +68,7 @@ for name,fn,f0,f1,mode,lr in CLIPS:
             Q=Q[k0:]+Q[:k0];T=np.roll(T,-k0,axis=0)
         info.update(speed=round(float(sp),4))
         print(name,'petlja',a,b,'dist %.3f'%d,'brzina %.3f'%sp,'drift yaw %.2f'%(yl[-1]-yl[0]))
+    if mode=='proc': info.update(speed=0)
     T=T-np.array([T[0][0],0,T[0][2]])
     nf=len(Q);info.update(frames=nf,offset=off)
     qa=np.array([[Q[i][nm] for nm in r.EXPORT] for i in range(nf)])  # nf x B x 4

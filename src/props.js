@@ -12,9 +12,21 @@ import { SUN_DIR } from './sky.js';
 const loader = new GLTFLoader().setMeshoptDecoder( MeshoptDecoder );
 export const wind = uniform( 1 );
 
+// Modeli su u assets/models/; na claude.ai artefaktu .glb se ne poslužuje kao datoteka stranice,
+// pa su ondje spremljeni kao asseti, a assets/models.json kaže gdje je koji.
+let modelUrls = null;
+function modelUrl( name ) {
+
+	modelUrls ??= fetch( 'assets/models/boulder_01.glb', { method: 'HEAD' } )
+		.then( r => r.ok && ! ( r.headers.get( 'content-type' ) || '' ).includes( 'html' ) ? null : Promise.reject() )
+		.catch( () => fetch( 'assets/models.json' ).then( r => r.json() ) );
+	return modelUrls.then( map => map?.[ name ] ?? `assets/models/${name}.glb` );
+
+}
+
 export function loadModel( name ) {
 
-	return loader.loadAsync( `assets/models/${name}.glb` ).then( g => g.scene );
+	return modelUrl( name ).then( url => loader.loadAsync( url ) ).then( g => g.scene );
 
 }
 

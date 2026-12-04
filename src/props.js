@@ -12,21 +12,30 @@ import { SUN_DIR } from './sky.js';
 const loader = new GLTFLoader().setMeshoptDecoder( MeshoptDecoder );
 export const wind = uniform( 1 );
 
-// Modeli su u assets/models/; na claude.ai artefaktu .glb se ne poslužuje kao datoteka stranice,
-// pa su ondje spremljeni kao asseti, a assets/models.json kaže gdje je koji.
-let modelUrls = null;
-function modelUrl( name ) {
+// Modeli su u assets/models/*.glb. Claude artefakt ne poslužuje .glb datoteke, pa su ondje isti
+// modeli objavljeni kao base64 tekst (assets/models/ime.glb.txt) i ovdje se dekodiraju.
+let localGlb = null;
+const hasLocalGlb = () => localGlb ??= fetch( 'assets/models/boulder_01.glb', { method: 'HEAD' } )
+	.then( r => r.ok && ! ( r.headers.get( 'content-type' ) || '' ).includes( 'html' ) )
+	.catch( () => false );
 
-	modelUrls ??= fetch( 'assets/models/boulder_01.glb', { method: 'HEAD' } )
-		.then( r => r.ok && ! ( r.headers.get( 'content-type' ) || '' ).includes( 'html' ) ? null : Promise.reject() )
-		.catch( () => fetch( 'assets/models.json' ).then( r => r.json() ) );
-	return modelUrls.then( map => map?.[ name ] ?? `assets/models/${name}.glb` );
+function fromBase64( text ) {
+
+	if ( Uint8Array.fromBase64 ) return Uint8Array.fromBase64( text.trim() );
+	const bin = atob( text.trim() );
+	const out = new Uint8Array( bin.length );
+	for ( let i = 0; i < bin.length; i ++ ) out[ i ] = bin.charCodeAt( i );
+	return out;
 
 }
 
-export function loadModel( name ) {
+export async function loadModel( name ) {
 
-	return modelUrl( name ).then( url => loader.loadAsync( url ) ).then( g => g.scene );
+	if ( await hasLocalGlb() ) return ( await loader.loadAsync( `assets/models/${name}.glb` ) ).scene;
+	const r = await fetch( `assets/models/${name}.glb.txt` );
+	if ( ! r.ok ) throw new Error( `Model ${name}: HTTP ${r.status}` );
+	const bytes = fromBase64( await r.text() );
+	return ( await loader.parseAsync( bytes.buffer, '' ) ).scene;
 
 }
 

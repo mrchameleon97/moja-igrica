@@ -35,14 +35,34 @@ def legIK(q,t,s,target,footW):
         rot(q,f'lowerleg01.{s}',r.axang(n,phi2-phi))
         P=pos(q,t);rot(q,f'upperleg01.{s}',r.swing(P[f'foot.{s}']-H,target-H))
     setWorld(q,f'foot.{s}',footW)
+HX,HY,HZ=0.115,0.02,0.0   # šaka uz bok bedra, lakat blago savijen
+def kabsch2(a1,a2,b1,b2):  # rotacija koja (a1,a2) prevodi u (b1,b2)
+    def fr(u,v):
+        u=u/np.linalg.norm(u);w=np.cross(u,v);w/=np.linalg.norm(w);return np.stack([u,np.cross(w,u),w],1)
+    return fr(b1,b2)@fr(a1,a2).T
+def handPose(q,t,s,sg):
+    # dlan okrenut prema bedru: prsti prema dolje (malo naprijed), kažiprst sprijeda, mali prst straga;
+    # 60 % uvijanja ide na podlakticu (lowerarm02), ostatak na zglob
+    P=pos(q,t);hd=P[f'finger3-1.{s}']-P[f'wrist.{s}'];ac=P[f'finger5-1.{s}']-P[f'finger2-1.{s}']
+    fa=P[f'wrist.{s}']-P[f'lowerarm01.{s}'];fa/=np.linalg.norm(fa)
+    hdT=fa+np.array([-sg*0.04,0,0.1]);acT=np.array([sg*0.25,0,-1.])
+    D=kabsch2(hd,ac,hdT,acT)
+    # zakret oko osi podlaktice (twist dio od D)
+    v=np.array([1.,0,0]) if abs(fa[0])<0.9 else np.array([0,0,1.]);v=v-fa*np.dot(v,fa)
+    w=D@v;w=w-fa*np.dot(w,fa);ang=np.arctan2(np.dot(np.cross(v,w),fa),np.dot(v,w))
+    rot(q,f'lowerarm02.{s}',r.axang(fa,0.6*ang))
+    W=worldW(q);P=pos(q,t);hd=P[f'finger3-1.{s}']-P[f'wrist.{s}'];ac=P[f'finger5-1.{s}']-P[f'finger2-1.{s}']
+    setWorld(q,f'wrist.{s}',kabsch2(hd,ac,hdT,acT)@W[f'wrist.{s}'])
+    print('ruka',s,'uvijanje podlaktice',round(np.degrees(ang),1))
 def make(fn,frame,N=360):
     m,Q,T,yl=r.bake(fn,frame,frame+1,'once')
     q0=Q[0];t0=T[0].copy()
     # ruke opuštene uz bedra (u snimci su šake ispred tijela)
     P0=pos(q0,t0)
     for s,sg in (('L',1),('R',-1)):
-        hip=P0[f'upperleg01.{s}'];tw=np.array([hip[0]+sg*0.1,P0[f'wrist.{s}'][1]-0.01,hip[2]+0.035])
+        hip=P0[f'upperleg01.{s}'];tw=np.array([hip[0]+sg*HX,P0[f'wrist.{s}'][1]+HY,hip[2]+HZ])
         ik2(q0,t0,f'upperarm01.{s}',f'lowerarm01.{s}',f'wrist.{s}',tw)
+        handPose(q0,t0,s,sg)
     P0=pos(q0,t0);W0=worldW(q0)
     for s in 'LR': print('idle',s,'wrist',np.round(P0[f'wrist.{s}'],3),'elbow',np.round(P0[f'lowerarm01.{s}'],3))
     tg={s:P0[f'foot.{s}'] for s in 'LR'};fw={s:W0[f'foot.{s}'] for s in 'LR'}

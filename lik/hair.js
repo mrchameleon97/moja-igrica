@@ -93,13 +93,117 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 
 	}
 
-	const capCard = cards.reduce( ( a, c ) => c.tris.length > a.tris.length ? c : a, cards[ 0 ] );
-	const capCenter = new THREE.Vector3();
+	// smjer rasta kose u UV prostoru, po kartici:
+	//  - uske uspravne trake (pramenovi, rep): od manjeg v (korijen) prema većem
+	//  - uske vodoravne trake (šiške, pramenovi uz lice): po u, korijen na višem kraju
+	//  - široke plohe (tjeme): radijalno prema točki gdje se kosa skuplja (gumica repa) ili od razdjeljka prema dolje
+	const tie = new THREE.Vector3();
+	let nTie = 0;
+	for ( const c of cards ) {
+
+		const w = c.u1 - c.u0, h = c.v1 - c.v0;
+		c.kind = h > 1.8 * w ? 'v' : w > 1.8 * h ? 'u' : 'radial';
+		c.step = Math.max( w, h ) / 90;
+		if ( c.kind === 'v' ) for ( const t of c.tris ) for ( let k = 0; k < 3; k ++ ) {
+
+			const i = I.getX( t * 3 + k );
+			if ( U.getY( i ) < c.v0 + h * 0.03 ) { tie.add( pos( i ) ); nTie ++; }
+
+		}
+
+	}
+
+	if ( nTie ) tie.divideScalar( nTie );
+	const radial = cards.filter( c => c.kind === 'radial' );
+	const headC = new THREE.Vector3();
 	{
 
 		let k = 0;
-		for ( const t of capCard.tris ) { capCenter.add( pos( I.getX( t * 3 ) ) ); k ++; }
-		capCenter.divideScalar( k );
+		for ( const c of ( radial.length ? radial : cards ) ) for ( const t of c.tris ) { headC.add( pos( I.getX( t * 3 ) ) ); k ++; }
+		headC.divideScalar( k );
+
+	}
+
+	for ( const c of cards ) {
+
+		if ( c.kind === 'radial' ) {
+
+			// točka konvergencije: vrh kartice najbliži gumici (ili, bez repa, najviši vrh = razdjeljak, pa kosa ide od njega)
+			let best = - 1, bd = Infinity;
+			for ( const t of c.tris ) for ( let k = 0; k < 3; k ++ ) {
+
+				const i = I.getX( t * 3 + k );
+				const d = nTie ? pos( i ).distanceToSquared( tie ) : - P.getY( i );
+				if ( d < bd ) { bd = d; best = i; }
+
+			}
+
+			c.C = uvv( best );
+			c.toward = nTie > 0; // prema gumici; inače od razdjeljka
+
+		} else if ( c.kind === 'u' ) {
+
+			let ya = 0, yb = 0;
+			for ( const t of c.tris ) for ( let k = 0; k < 3; k ++ ) {
+
+				const i = I.getX( t * 3 + k );
+				const f = ( U.getX( i ) - c.u0 ) / ( c.u1 - c.u0 );
+				if ( f < 0.1 ) ya = Math.max( ya, P.getY( i ) ); else if ( f > 0.9 ) yb = Math.max( yb, P.getY( i ) );
+
+			}
+
+			c.dirU = ya >= yb ? 1 : - 1;
+
+		}
+
+	}
+
+	function flow( c, u, v ) {
+
+		if ( c.kind === 'v' ) return [ 0, 1 ];
+		if ( c.kind === 'u' ) return [ c.dirU, 0 ];
+		const dx = c.C[ 0 ] - u, dy = c.C[ 1 ] - v, l = Math.hypot( dx, dy ) || 1;
+		return c.toward ? [ dx / l, dy / l ] : [ - dx / l, - dy / l ];
+
+	}
+
+	function trace( c, u, v ) {
+
+		// natrag do korijena, pa naprijed do kraja
+		for ( let k = 0; k < 400; k ++ ) {
+
+			const [ fx, fy ] = flow( c, u, v );
+			if ( ! locate( c, u - fx * c.step, v - fy * c.step ) ) break;
+			u -= fx * c.step; v -= fy * c.step;
+
+		}
+
+		const hits = [];
+		for ( let k = 0; k < 400; k ++ ) {
+
+			const h = locate( c, u, v );
+			if ( ! h ) break;
+			hits.push( h );
+			if ( c.kind === 'radial' && c.toward && Math.hypot( c.C[ 0 ] - u, c.C[ 1 ] - v ) < c.step * 1.5 ) break;
+			const [ fx, fy ] = flow( c, u, v );
+			u += fx * c.step; v += fy * c.step;
+
+		}
+
+		return hits;
+
+	}
+
+	function sampleUV( c ) {
+
+		for ( let k = 0; k < 40; k ++ ) {
+
+			const u = c.u0 + rnd() * ( c.u1 - c.u0 ), v = c.v0 + rnd() * ( c.v1 - c.v0 );
+			if ( locate( c, u, v ) ) return [ u, v ];
+
+		}
+
+		return null;
 
 	}
 
@@ -109,42 +213,36 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 	const strands = [];
 	for ( const card of cards ) {
 
-		const n = Math.round( count * card.area / totalArea * ( card === capCard ? 1.6 : 1 ) );
+		const n = Math.round( count * card.area / totalArea * ( card.kind === 'radial' ? 1.4 : 1 ) );
 		// pramenovi: vlasi se skupljaju oko nekoliko središta po kartici
 		const nClump = Math.max( 3, Math.round( n / 60 ) );
-		const clumps = Array.from( { length: nClump }, () => ( { u: card.u0 + rnd() * ( card.u1 - card.u0 ), off: gauss(), tw: rnd() * 6.28 } ) );
+		const clumps = [];
+		for ( let k = 0; k < nClump; k ++ ) { const q = sampleUV( card ); if ( q ) clumps.push( q ); }
+		if ( ! clumps.length ) continue;
+		const sp = Math.max( card.u1 - card.u0, card.v1 - card.v0 ) * 0.035;
 		for ( let s = 0; s < n; s ++ ) {
 
-			const cl = clumps[ Math.floor( rnd() * nClump ) ];
 			const loose = rnd() < 0.45;
-			const u = loose ? card.u0 + rnd() * ( card.u1 - card.u0 ) : cl.u + gauss() * ( card.u1 - card.u0 ) * 0.06;
-			// prati v od korijena do vrha, uzmi najduži neprekinuti niz
-			const STEPS = 72;
-			let run = [], best = [];
-			for ( let k = 0; k <= STEPS; k ++ ) {
-
-				const v = card.v0 + ( card.v1 - card.v0 ) * k / STEPS;
-				const h = locate( card, u, v );
-				if ( h ) run.push( h ); else { if ( run.length > best.length ) best = run; run = []; }
-
-			}
-
-			if ( run.length > best.length ) best = run;
+			const cl = clumps[ Math.floor( rnd() * clumps.length ) ];
+			const q = loose ? sampleUV( card ) : [ cl[ 0 ] + gauss() * sp, cl[ 1 ] + gauss() * sp ];
+			if ( ! q || ! locate( card, q[ 0 ], q[ 1 ] ) ) continue;
+			const best = trace( card, q[ 0 ], q[ 1 ] );
 			if ( best.length < 6 ) continue;
-			// ne idu sve vlasi do kraja kartice
-			const len = best.length * ( 1 - Math.pow( rnd(), 2 ) * 0.4 );
+			// ne idu sve vlasi do kraja kartice (osim prema gumici)
+			const len = best.length * ( card.kind === 'radial' ? 1 : 1 - Math.pow( rnd(), 2 ) * 0.4 );
 			const layer = rnd(); // 0 unutra, 1 vani
 			let side = rnd() < 0.5 ? - 1 : 1;
-			if ( card === capCard ) {
+			const onHead = card.kind === 'radial';
+			if ( onHead ) {
 
-				// kapa leži na tjemenu: vlasi samo prema van (normala okrenuta od središta glave)
+				// tjeme: vlasi samo prema van (normala okrenuta od središta glave)
 				const h = best[ Math.floor( best.length / 2 ) ];
 				const nrm = new THREE.Vector3( N.getX( h.a ), N.getY( h.a ), N.getZ( h.a ) );
-				side = nrm.dot( pos( h.a ).sub( capCenter ) ) > 0 ? 1 : - 1;
+				side = nrm.dot( pos( h.a ).sub( headC ) ) > 0 ? 1 : - 1;
 
 			}
 
-			strands.push( { best, len, layer, side, cl, loose, cap: card === capCard, phase: rnd() * 6.28, freq: 6 + rnd() * 10, amp: 0.4 + rnd() * 0.8, r: rnd() } );
+			strands.push( { best, len, layer, side, loose, cap: onHead, phase: rnd() * 6.28, freq: 6 + rnd() * 10, amp: onHead ? 0.15 : 0.4 + rnd() * 0.8, r: rnd() } );
 
 		}
 
@@ -260,7 +358,7 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 	} )();
 
 	// boja: tamnija plava u korijenu, svjetlija po duljini, varijacija po vlasi
-	const rootC = vec3( 0.2, 0.11, 0.04 ), midC = vec3( 0.55, 0.36, 0.15 ), tipC = vec3( 0.72, 0.53, 0.27 );
+	const rootC = vec3( 0.34, 0.2, 0.08 ), midC = vec3( 0.55, 0.36, 0.15 ), tipC = vec3( 0.72, 0.53, 0.27 );
 	const dRoot = tNode.mul( attribute( 'aLen', 'float' ) ); // udaljenost od korijena u metrima
 	const base = mix( mix( rootC, midC, smoothstep( 0.0, 0.05, dRoot ) ), tipC, smoothstep( 0.15, 0.5, dRoot ) ).mul( mix( 0.7, 1.25, rNode ) );
 

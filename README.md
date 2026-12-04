@@ -11,7 +11,10 @@ Prijašnja igra, **Krila sumraka** (letenje jedrilicom), nalazi se u mapi [`kril
 plavokosa djevojka (21 g.) napravljena u headless Blenderu s MPFB-om (MakeHuman, CC0), s
 52 ARKit izraza lica i kosturom od 163 kosti. U pregledniku: kosa od ~30 000 vlasi generiranih iz
 frizure (Kajiya-Kay odsjaji), koža s mikroreljefom, oči s lakom, GTAO, TRAA, studijsko HDR svjetlo.
-Animacija: disanje, prebacivanje težine, treptanje, sakade, glava i oči prate kameru, osmijeh.
+Animacija: disanje, prebacivanje težine, treptanje, sakade, glava i oči prate kameru, osmijeh,
+devet emocija (ARKit kombinacije + držanje glave) i proceduralni hod (krivulje kuka, koljena i
+gležnja, njihanje zdjelice i ruku, stopala na podu) s joystickom / WASD ili automatskom šetnjom.
+Model se gradi skriptama u headless Blenderu (oblik lica i tijela su MPFB "targeti").
 Parametri: `?webgl`, `?hair=N` (broj vlasi, 0 = bez), `?no=ao,aa,cards`, `?bump=0.35`.
 
 ## Grafika

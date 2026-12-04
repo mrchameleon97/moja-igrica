@@ -196,8 +196,8 @@ for ( const [ name, o ] of Object.entries( meshes ) ) {
 		const blood = mask.g, oily = mask.b;
 		// boja: toplija od izvorne blijede teksture, prokrvljenost (nos, obrazi, uši), blage mrlje (melanin/hemoglobin)
 		const mottle = mx_noise_float( vec3( uv().mul( 90 ), 7 ) ).mul( 0.5 ).add( 0.5 );
-		let alb = texture( src.map ).rgb.mul( vec3( 1.0, 0.89, 0.79 ) );
-		alb = mix( alb, alb.mul( vec3( 1.06, 0.8, 0.76 ) ), blood.mul( 0.75 ) );
+		let alb = texture( src.map ).rgb.mul( vec3( 1.0, 0.91, 0.84 ) );
+		alb = mix( alb, alb.mul( vec3( 1.05, 0.82, 0.8 ) ), blood.mul( 0.6 ) );
 		alb = alb.mul( mix( vec3( 1.02, 0.97, 0.96 ), vec3( 0.97, 1.0, 1.01 ), mottle ) );
 		alb = mix( alb, alb.mul( vec3( 1.05, 0.86, 0.86 ) ), lips.mul( 0.5 ) );
 		m.colorNode = alb;

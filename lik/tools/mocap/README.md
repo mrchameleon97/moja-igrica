@@ -5,7 +5,8 @@ Ulaz: BVH datoteke iz [Bandai Namco Research Motiondataset](https://github.com/B
 
 - `bvh.py` – čitanje BVH-a i direktna kinematika (svjetske rotacije i položaji zglobova)
 - `retarget.py` – kalibracija (glumica u mirnom stajanju ↔ model s opuštenim rukama), mapiranje zglobova
-  na MPFB kosti, prijenos rotacija u svjetskom prostoru, uvijanje podlaktice, visina korijena po stopalima
+  na MPFB kosti, prijenos rotacija u svjetskom prostoru, uvijanje podlaktice (kut se
+  prati kontinuirano iz kadra u kadar, inače kod zakreta šake preko 180° podlaktica preskoči), visina korijena po stopalima
 - `export.py` – odabir klipova, petlje (najsličniji par kadrova, šav, uklanjanje drifta, faza od dodira
   lijeve pete), ispravak neutralne glave, ispravak nagiba stopala
   (skeleti se razlikuju u kutu gležanj→prsti; referentni stojeći kadar se svodi na kut modela pa prsti ne

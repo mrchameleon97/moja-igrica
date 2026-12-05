@@ -27,12 +27,15 @@ Povrh mocapa: noge na neravnom tlu (IK dviju kostiju, tijelo se spusti za niže 
 zavoju, disanje, pogled i glava prate kameru, treptanje, devet emocija lica, osmijeh.
 Kupaći kostim je sloj u shaderu kože (rubovi analitički iz položaja u mirovanju, jednolik porub,
 pletivo), a ispod njega je geometrija zaglađena (`lik/swim.js`).
-Stopala: ispravljen nagib stopala iz mocapa (prsti više ne ulaze u tlo) i zaključavanje stopala na tlu
-dok nosi težinu (zakretanje samo oko okomice), što bitno smanjuje klizanje pri okretu i zaustavljanju.
+Stopala: ispravljen nagib stopala iz mocapa i zaključavanje stopala na tlu dok nosi težinu (zakretanje samo
+oko okomice). Stopalo se na tlo postavlja po stvarnim točkama tabana iz mreže (ne po kosti gležnja): ništa ne
+ulazi u tlo i oslonac ne lebdi, prsti se pri odrazu savijaju u zglobu, a kad noga ne dosegne tlo, kukovi se
+malo spuste. Šake i podlaktice ne ulaze u bedra i trup (dijelovi tijela izmjereni iz mreže, ruka se odmakne
+u ramenu), prsti opuštene šake su skupljeni. Provjera se radi mjerenjem mreže (`lik/tools/qa/`).
 Upravljanje: na početku hodaš sam – joystick (do 3/4 hod, dalje trčanje, rub zasvijetli) ili WASD
 (+Shift trčanje). Sve ostalo je u malom izborniku (☰ gore desno): pogled, način (upravljam / sama
 šeta), pokreti i izrazi lica. Kamera iz trećeg lica (prati kukove, ne ulazi u tlo, u hodu ide iza leđa).
-Parametri: `?webgl`, `?lite`, `?hair=N` (broj vlasi, 0 = bez), `?no=ao,aa,bloom,fog,cards,lock`.
+Parametri: `?webgl`, `?lite`, `?hair=N` (broj vlasi, 0 = bez), `?no=ao,aa,bloom,fog,cards,lock,sole,coll`.
 
 ## Grafika
 

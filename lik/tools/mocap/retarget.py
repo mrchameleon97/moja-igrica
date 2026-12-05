@@ -106,6 +106,7 @@ O={nm:Mc[nm].T@P0[nm] for nm in MAP}
 legT=np.linalg.norm(Pr['lowerleg01.L']-Pr['upperleg01.L'])+np.linalg.norm(Pr['foot.L']-Pr['lowerleg01.L'])
 TW={f'lowerarm02.{s}':(f'wrist.{s}',0.6) for s in 'LR'}
 TW.update({f'upperarm02.{s}':(f'lowerarm01.{s}',0.0) for s in 'LR'})
+TWPREV={}
 def solve(m,R,P,f,Y):
     M=mapped(m,R,f,Y);W={}
     for nm in order:
@@ -115,10 +116,14 @@ def solve(m,R,P,f,Y):
         lo=f'lowerarm02.{s}';wr=f'wrist.{s}'
         ax=W[lo]@np.array([0,1.,0]);follow=W[lo]@restL[wr];d=W[wr]@follow.T
         q=m2q(d);tw=np.dot(q[:3],ax);ang=2*np.arctan2(tw,q[3])
+        # kut uvijanja je zadan do na 2π: uzmi granu najbližu prošlom kadru (inače podlaktica preskoči za 216°)
+        if s in TWPREV: ang=TWPREV[s]+(ang-TWPREV[s]+np.pi)%(2*np.pi)-np.pi
+        TWPREV[s]=ang
         W[lo]=axang(ax,0.6*ang)@W[lo]
     return W
 EXPORT=[nm for nm in order if nm in MAP or nm in TW]
 def bake(name,f0,f1,mode,Yfix=None):
+    TWPREV.clear()
     m,R,P=load(name);s=legT/(np.linalg.norm(m.offset[m.idx['LowerLeg_L']])+np.linalg.norm(m.offset[m.idx['Foot_L']]))
     F=range(f0,f1);hi=m.idx['Hips']
     yaws=np.unwrap([facing(m,P,f) for f in F])

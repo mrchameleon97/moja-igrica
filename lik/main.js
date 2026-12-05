@@ -138,11 +138,33 @@ for ( const s of [ 'L', 'R' ] ) {
 		const x1 = Math.abs( tip.getWorldPosition( new THREE.Vector3() ).x );
 		rotW( bones[ 'finger3-1' + s ], across, - 0.3 );
 		const sign = x1 < x0 ? 1 : - 1;
+		// prsti skupljeni (u modelu su rašireni): kažiprst, prstenjak i mali prst se 75 % približe srednjem,
+		// palac se primakne kažiprstu
+		const P = n => bones[ n + s ].getWorldPosition( new THREE.Vector3() );
+		const hand = P( 'finger3-1' ).sub( P( 'wrist' ) ).normalize(), nrm = new THREE.Vector3().crossVectors( across, hand ).normalize();
+		const flat = v => v.addScaledVector( nrm, - v.dot( nrm ) ).normalize();
+		const d3 = flat( P( 'finger3-2' ).sub( P( 'finger3-1' ) ) );
+		for ( const f of [ 2, 4, 5 ] ) {
+
+			const df = flat( P( `finger${ f }-2` ).sub( P( `finger${ f }-1` ) ) );
+			const a = Math.atan2( new THREE.Vector3().crossVectors( df, d3 ).dot( nrm ), df.dot( d3 ) );
+			rotW( bones[ `finger${ f }-1${ s }` ], nrm, a * ( f === 5 ? 0.65 : 0.75 ) );
+
+		}
+
+		{
+
+			const dt = P( 'finger1-2' ).sub( P( 'finger1-1' ) ).normalize(), di = P( 'finger2-2' ).sub( P( 'finger2-1' ) ).normalize();
+			rotW( bones[ 'finger1-1' + s ], new THREE.Vector3().crossVectors( dt, di ).normalize(), dt.angleTo( di ) * 0.55 );
+
+		}
+
 		for ( const [ f, k ] of [ [ 2, 0.8 ], [ 3, 0.9 ], [ 4, 1.0 ], [ 5, 1.15 ] ] ) {
 
-			rotW( bones[ `finger${ f }-1${ s }` ], across, sign * 0.22 * k );
-			rotW( bones[ `finger${ f }-2${ s }` ], across, sign * 0.38 * k );
-			rotW( bones[ `finger${ f }-3${ s }` ], across, sign * 0.25 * k );
+			// opuštena šaka: najviše savijena u zglobu uz dlan, vrhovi gotovo ravni (inače izgleda kao kandža)
+			rotW( bones[ `finger${ f }-1${ s }` ], across, sign * 0.36 * k );
+			rotW( bones[ `finger${ f }-2${ s }` ], across, sign * 0.34 * k );
+			rotW( bones[ `finger${ f }-3${ s }` ], across, sign * 0.12 * k );
 
 		}
 
@@ -505,6 +527,20 @@ function setEmotion( n ) {
 }
 
 // --- mocap animacije: miješanje stajanja, hoda i trčanja po brzini (s usklađenom fazom koraka) + jednokratni pokreti
+// three.js mixer upisuje vrijednost u kost samo ako se promijenila od prošlog kadra. Ovdje se kosti svaki kadar
+// vraćaju u mirovanje (pa se na mocap dodaju disanje, pogled, IK), pa bi nepomične kosti (podlaktice u stajanju)
+// svaki drugi kadar ostale u mirovanju i treperile – zato se vrijednost upisuje uvijek
+{
+
+	const PM = THREE.PropertyMixer.prototype, apply0 = PM.apply;
+	PM.apply = function ( accuIndex ) {
+
+		apply0.call( this, accuIndex );
+		this.binding.setValue( this.buffer, accuIndex * this.valueSize + this.valueSize );
+
+	};
+
+}
 const mixer = new THREE.AnimationMixer( root );
 const KS = root.scale.x;
 const act = {};
@@ -637,7 +673,7 @@ function locomotion( dt ) {
 
 // noge na neravnom tlu: tijelo se spusti za niže stopalo, više stopalo se podigne (IK dviju kostiju)
 const _h = new THREE.Vector3(), _k = new THREE.Vector3(), _ka = new THREE.Vector3(), _t = new THREE.Vector3(), _n = new THREE.Vector3(), _q2 = new THREE.Quaternion();
-const footBase = {};
+const footBase = {}, _fkq = new THREE.Quaternion();
 function worldRotQ( b, q ) {
 
 	b.parent.getWorldQuaternion( _p );
@@ -649,7 +685,8 @@ function legIK( s, target ) {
 
 	const hip = bones[ 'upperleg01' + s ], knee = bones[ 'lowerleg01' + s ], foot = bones[ 'foot' + s ];
 	hip.getWorldPosition( _h ); knee.getWorldPosition( _k ); foot.getWorldPosition( _ka );
-	if ( _ka.distanceToSquared( target ) < 1e-6 ) return;
+	if ( _ka.distanceToSquared( target ) < 1e-8 ) return;
+	foot.getWorldQuaternion( _fkq ); // stopalo zadržava kut u prostoru (IK pomiče samo gležanj)
 	_t.copy( target );
 	const a = _k.distanceTo( _h ), b = _ka.distanceTo( _k );
 	const c = THREE.MathUtils.clamp( _t.distanceTo( _h ), Math.abs( a - b ) + 1e-3, a + b - 1e-3 );
@@ -664,6 +701,9 @@ function legIK( s, target ) {
 	_q2.setFromUnitVectors( _ka.sub( _h ).normalize(), _t.clone().sub( _h ).normalize() );
 	worldRotQ( hip, _q2 );
 	hip.updateMatrixWorld( true );
+	foot.parent.getWorldQuaternion( _p );
+	foot.quaternion.copy( _p.invert().multiply( _fkq ) );
+	foot.updateMatrixWorld( true );
 
 }
 
@@ -672,12 +712,213 @@ const feet = { L: { planted: false, w: 0, pos: new THREE.Vector3(), yaw: 0, prev
 const _fz = new THREE.Vector3();
 const footYaw = q => { _fz.copy( footFwd ).applyQuaternion( q ); return Math.atan2( _fz.x, _fz.z ); };
 const _fa = new THREE.Vector3(), _fq = new THREE.Quaternion(), _fq2 = new THREE.Quaternion();
-const LOCK_OFF = params.get( 'no' )?.includes( 'lock' );
+const LOCK_OFF = params.get( 'no' )?.includes( 'lock' ), SOLE_OFF = params.get( 'no' )?.includes( 'sole' );
+const _ta = new THREE.Vector3(), _tb = new THREE.Vector3(), _tq = new THREE.Quaternion();
+function rotToes( s, ang ) {
+
+	bones[ 'toe5-1' + s ].getWorldPosition( _ta ); bones[ 'toe1-1' + s ].getWorldPosition( _tb );
+	_ta.sub( _tb ).normalize();
+	_tq.setFromAxisAngle( _ta, ang );
+	for ( let k = 1; k <= 5; k ++ ) { const b = bones[ `toe${ k }-1${ s }` ]; worldRotQ( b, _tq ); b.updateMatrixWorld( true ); }
+
+}
 root.updateMatrixWorld( true );
 const footRest = bones.footL.getWorldPosition( new THREE.Vector3() ).y - root.position.y; // visina gležnja u stajanju
+const LEGLEN = bones.upperleg01L.getWorldPosition( new THREE.Vector3() ).distanceTo( bones.lowerleg01L.getWorldPosition( new THREE.Vector3() ) ) + bones.lowerleg01L.getWorldPosition( new THREE.Vector3() ).distanceTo( bones.footL.getWorldPosition( new THREE.Vector3() ) );
 // smjer gležanj→prsti u lokalnom prostoru kosti stopala (za kut zakreta stopala)
 const footFwd = bones[ 'toe3-1L' ].getWorldPosition( new THREE.Vector3() ).sub( bones.footL.getWorldPosition( new THREE.Vector3() ) ).applyQuaternion( bones.footL.getWorldQuaternion( new THREE.Quaternion() ).invert() ).normalize();
-const anim = { t: 0, blinkAt: 1.5, blink: - 1, sacc: new THREE.Vector3(), saccAt: 0.8, gaze: new THREE.Vector3(), head: new THREE.Vector3( 0, 1.6, 2 ), smile: 0.18, smileGoal: 0.18, moodAt: 3, lean: 0, footY: { L: 0, R: 0 } };
+// taban: točke na donjoj strani stopala (iz mreže, u mirovanju) – po njima se stopalo stvarno postavlja na tlo
+// (kost gležnja ne zna kad prsti ili peta uđu u tlo); prsti se savijaju kad se peta digne
+const SOLE = {};
+{
+
+	const body = meshes.Human, g = body.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, sb = body.skeleton.bones;
+	const v = new THREE.Vector3();
+	for ( const s of [ 'L', 'R' ] ) {
+
+		const cand = [];
+		for ( let i = 0; i < g.attributes.position.count; i ++ ) {
+
+			let bw = 0, bi = 0;
+			for ( let k = 0; k < 4; k ++ ) { const w = sw.getComponent( i, k ); if ( w > bw ) { bw = w; bi = si.getComponent( i, k ); } }
+			const n = sb[ bi ].name;
+			if ( ! n.endsWith( s ) || ! /^(foot|toe)/.test( n ) ) continue;
+			body.getVertexPosition( i, v ).applyMatrix4( body.matrixWorld );
+			cand.push( [ i, v.y, v.x, v.z, n.startsWith( 'toe' ) ] );
+
+		}
+
+		const y0 = Math.min( ...cand.map( c => c[ 1 ] ) );
+		// donja strana (peta/jastučići do 1,5 cm, prsti do 2,5 cm iznad najniže točke); u svakoj ćeliji od 1 cm
+		// ostaje najniža točka
+		const cell = new Map();
+		for ( const c of cand ) {
+
+			if ( c[ 1 ] > y0 + ( c[ 4 ] ? 0.025 : 0.015 ) ) continue;
+			const k = Math.round( c[ 2 ] / 0.01 ) + ',' + Math.round( c[ 3 ] / 0.01 ) + ',' + c[ 4 ];
+			const o = cell.get( k );
+			if ( ! o || c[ 1 ] < o[ 1 ] ) cell.set( k, c );
+
+		}
+
+		const heel = [], toe = [];
+		for ( const c of cell.values() ) ( c[ 4 ] ? toe : heel ).push( c[ 0 ] );
+		SOLE[ s ] = { heel, toe, bend: 0 };
+
+	}
+
+	// predznak savijanja prstiju prema gore: os (palac → mali prst) × smjer prsta mora gledati gore
+	for ( const s of [ 'L', 'R' ] ) {
+
+		const ax = bones[ 'toe5-1' + s ].getWorldPosition( new THREE.Vector3() ).sub( bones[ 'toe1-1' + s ].getWorldPosition( new THREE.Vector3() ) );
+		const d = bones[ 'toe3-3' + s ].getWorldPosition( new THREE.Vector3() ).sub( bones[ 'toe3-1' + s ].getWorldPosition( new THREE.Vector3() ) );
+		SOLE[ s ].sign = ax.cross( d ).y > 0 ? 1 : - 1;
+
+	}
+
+}
+
+const _sv = new THREE.Vector3();
+function soleMin( s, which ) { // najniža točka tabana iznad tla (m)
+
+	const body = meshes.Human;
+	let m = 9;
+	for ( const i of SOLE[ s ][ which ] ) {
+
+		body.getVertexPosition( i, _sv ).applyMatrix4( body.matrixWorld );
+		m = Math.min( m, _sv.y - island.groundAt( _sv.x, _sv.z ) );
+
+	}
+
+	return m;
+
+}
+// ruke i tijelo: šaka ne smije ući u bedro ni u trup (mocap glumica je drukčije građe, a ruke vise uz tijelo).
+// Dio tijela = os između dviju kostiju s polumjerom ovisnim o visini i smjeru oko osi (iz mreže, 99. percentil);
+// ako točka šake uđe u njega, nadlaktica se zakrene u ramenu toliko da šaka izađe (radi za sve animacije)
+const PARTS = [
+	{ s: 'L', a: 'upperleg01L', b: 'lowerleg01L', t0: - 0.4, t1: 1.1, grp: n => n.startsWith( 'upperleg' ) && n.endsWith( 'L' ) },
+	{ s: 'R', a: 'upperleg01R', b: 'lowerleg01R', t0: - 0.4, t1: 1.1, grp: n => n.startsWith( 'upperleg' ) && n.endsWith( 'R' ) },
+	{ s: '', a: 'spine04', b: 'spine01', t0: - 0.35, t1: 1.3, grp: n => /^(spine|breast|pelvis)/.test( n ) },
+];
+{
+
+	const body = meshes.Human, g = body.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, sb = body.skeleton.bones;
+	const v = new THREE.Vector3(), h = new THREE.Vector3(), k = new THREE.Vector3(), q = new THREE.Quaternion(), d = new THREE.Vector3();
+	const dom = [];
+	for ( let i = 0; i < g.attributes.position.count; i ++ ) {
+
+		let bw = 0, bi = 0;
+		for ( let j = 0; j < 4; j ++ ) { const w = sw.getComponent( i, j ); if ( w > bw ) { bw = w; bi = si.getComponent( i, j ); } }
+		dom.push( sb[ bi ].name );
+
+	}
+
+	for ( const P of PARTS ) {
+
+		const A = bones[ P.a ];
+		A.getWorldPosition( h ); bones[ P.b ].getWorldPosition( k ); A.getWorldQuaternion( q ).invert();
+		const ax = k.clone().sub( h ), len = ax.length(); ax.normalize();
+		const NB = 16, NS = 12, bins = Array.from( { length: NB * NS }, () => [] );
+		for ( let i = 0; i < dom.length; i ++ ) {
+
+			if ( ! P.grp( dom[ i ] ) ) continue;
+			body.getVertexPosition( i, v ).applyMatrix4( body.matrixWorld );
+			const t = v.clone().sub( h ).dot( ax ) / len;
+			d.copy( v ).sub( h ).addScaledVector( ax, - t * len );
+			const r = d.length(); d.applyQuaternion( q );
+			const tb = Math.floor( ( t - P.t0 ) / ( P.t1 - P.t0 ) * NB ), sc = ( Math.floor( ( Math.atan2( d.z, d.x ) + Math.PI ) / ( 2 * Math.PI ) * NS ) ) % NS;
+			if ( tb >= 0 && tb < NB ) bins[ tb * NS + sc ].push( r );
+
+		}
+
+		const R = bins.map( b => { if ( ! b.length ) return 0; b.sort( ( x, y ) => x - y ); return b[ Math.min( b.length - 1, Math.floor( b.length * 0.99 ) ) ]; } );
+		for ( let it = 0; it < 4; it ++ ) for ( let tb = 0; tb < NB; tb ++ ) for ( let sc = 0; sc < NS; sc ++ ) if ( ! R[ tb * NS + sc ] ) R[ tb * NS + sc ] = R[ Math.max( 0, tb - 1 ) * NS + sc ] || R[ Math.min( NB - 1, tb + 1 ) * NS + sc ] || 0;
+		Object.assign( P, { R, NB, NS } );
+
+	}
+
+}
+
+// točke šake s polumjerom (m)
+// (točke šake s polumjerom u m; 'lowerarm01>wrist@0.5' = točka na pola podlaktice)
+const HANDPTS = [ [ 'wrist', 0.026 ], [ 'finger3-1', 0.024 ], [ 'finger2-2', 0.012 ], [ 'finger4-2', 0.012 ], [ 'finger3-3', 0.01 ], [ 'finger1-3', 0.011 ],
+	[ 'lowerarm01>wrist@0.45', 0.036 ], [ 'lowerarm01>wrist@0.75', 0.03 ] ].map( ( [ n, r ] ) => { const m = n.match( /^(.+)>(.+)@(.+)$/ ); return m ? [ m[ 1 ], r, m[ 2 ], + m[ 3 ] ] : [ n, r ]; } );
+const _hp2 = new THREE.Vector3();
+const handPt = ( b, s, b2, f, out ) => { bones[ b + s ].getWorldPosition( out ); if ( b2 ) out.lerp( bones[ b2 + s ].getWorldPosition( _hp2 ), f ); return out; };
+const _hp = new THREE.Vector3(), _hh = new THREE.Vector3(), _hk = new THREE.Vector3(), _hd = new THREE.Vector3(), _hq = new THREE.Quaternion(), _hs = new THREE.Vector3(), _hn = new THREE.Vector3(), _hx = new THREE.Vector3();
+const COLL_OFF = params.get( 'no' )?.includes( 'coll' );
+function partPen( P, p, rp, out ) { // dubina prodiranja točke p u dio tijela P, smjer izlaska u out
+
+	const A = bones[ P.a ];
+	A.getWorldPosition( _hh ); bones[ P.b ].getWorldPosition( _hk );
+	const ax = _hk.sub( _hh ), len = ax.length(); ax.divideScalar( len );
+	const t = _hd.copy( p ).sub( _hh ).dot( ax ) / len;
+	if ( t < P.t0 || t > P.t1 ) return 0;
+	_hd.copy( p ).sub( _hh ).addScaledVector( ax, - t * len );
+	const dist = _hd.length();
+	out.copy( _hd ).divideScalar( dist || 1 );
+	_hx.copy( _hd ).applyQuaternion( A.getWorldQuaternion( _hq ).invert() );
+	const fb = ( t - P.t0 ) / ( P.t1 - P.t0 ) * P.NB - 0.5, tb = THREE.MathUtils.clamp( Math.floor( fb ), 0, P.NB - 2 ), ft = THREE.MathUtils.clamp( fb - tb, 0, 1 );
+	const fs = ( Math.atan2( _hx.z, _hx.x ) + Math.PI ) / ( 2 * Math.PI ) * P.NS - 0.5, sc = ( ( Math.floor( fs ) % P.NS ) + P.NS ) % P.NS, sc2 = ( sc + 1 ) % P.NS, fsf = fs - Math.floor( fs );
+	const r = ( a, c ) => P.R[ a * P.NS + c ];
+	const rad = THREE.MathUtils.lerp( THREE.MathUtils.lerp( r( tb, sc ), r( tb, sc2 ), fsf ), THREE.MathUtils.lerp( r( tb + 1, sc ), r( tb + 1, sc2 ), fsf ), ft );
+	return rad + rp - dist;
+
+}
+
+const HCORR = { L: new THREE.Quaternion(), R: new THREE.Quaternion() };
+const _hpush = new THREE.Vector3(), _hq0 = new THREE.Quaternion(), _hqa = new THREE.Quaternion(), _hpq = new THREE.Quaternion();
+function handsOffBody( dt ) {
+
+	for ( const s of [ 'L', 'R' ] ) {
+
+		const ua = bones[ 'upperarm01' + s ], lat = s === 'L' ? 1 : - 1;
+		_hq0.copy( ua.quaternion );
+		for ( let it = 0; it < 3; it ++ ) {
+
+			let best = 0;
+			for ( const [ b, rp, b2, fr ] of HANDPTS ) for ( const P of PARTS ) {
+
+				if ( P.s && P.s !== s ) continue;
+				handPt( b, s, b2, fr, _hp );
+				const pen = partPen( P, _hp, rp + 0.007, _hn );
+				if ( pen > best ) {
+
+					// izlaz samo prema van ili naprijed/natrag, nikad prema sredini tijela (u trup)
+					_hn.setY( 0 );
+					const m = _hn.dot( Xh ) * lat;
+					if ( m < 0 ) _hn.addScaledVector( Xh, - m * lat );
+					if ( _hn.lengthSq() < 1e-6 ) _hn.copy( Xh ).multiplyScalar( lat );
+					best = pen; _hs.copy( _hp ); _hpush.copy( _hn ).normalize().multiplyScalar( pen );
+
+				}
+
+			}
+
+			if ( best < 0.001 ) break;
+			// zakret nadlaktice u ramenu: točka se pomakne za dubinu prodiranja
+			ua.getWorldPosition( _hh );
+			_hk.copy( _hs ).sub( _hh ).normalize();
+			_hd.copy( _hs ).add( _hpush ).sub( _hh ).normalize();
+			worldRotQ( ua, _hq.setFromUnitVectors( _hk, _hd ) );
+			ua.updateMatrixWorld( true );
+
+		}
+
+		// željeni ispravak (u prostoru kosti) se glatko pretapa, da promjena dodirne točke ne trzne ruku
+		// (ispravak raste odmah – ruka se u hodu brzo njiše; smanjuje se glatko)
+		_hqa.copy( _hq0 ).invert().multiply( ua.quaternion );
+		const angW = 2 * Math.acos( Math.min( 1, Math.abs( _hqa.w ) ) ), angC = 2 * Math.acos( Math.min( 1, Math.abs( HCORR[ s ].w ) ) );
+		HCORR[ s ].slerp( _hqa, angW >= angC ? 1 : 1 - Math.exp( - dt * 12 ) );
+		ua.quaternion.copy( _hq0 ).multiply( HCORR[ s ] );
+		ua.updateMatrixWorld( true );
+
+	}
+
+}
+
+const anim = { t: 0, blinkAt: 1.5, blink: - 1, sacc: new THREE.Vector3(), saccAt: 0.8, gaze: new THREE.Vector3(), head: new THREE.Vector3( 0, 1.6, 2 ), smile: 0.18, smileGoal: 0.18, moodAt: 3, lean: 0, footY: { L: 0, R: 0 }, hipFix: 0 };
 const rnd = ( a, b ) => a + Math.random() * ( b - a );
 const _gL = new THREE.Vector3(), _gR = new THREE.Vector3();
 
@@ -762,10 +1003,11 @@ function animate( dt ) {
 	const dL = island.groundAt( _gL.x, _gL.z ) - g0, dR = island.groundAt( _gR.x, _gR.z ) - g0;
 	A.footY.L += ( THREE.MathUtils.clamp( dL, - 0.3, 0.3 ) - A.footY.L ) * ( 1 - Math.exp( - dt * 15 ) );
 	A.footY.R += ( THREE.MathUtils.clamp( dR, - 0.3, 0.3 ) - A.footY.R ) * ( 1 - Math.exp( - dt * 15 ) );
-	const drop = Math.min( 0, A.footY.L, A.footY.R );
+	const drop = Math.min( 0, A.footY.L, A.footY.R ) - A.hipFix;
 	if ( drop < - 0.003 ) { root.position.y += drop; root.updateMatrixWorld( true ); }
 	// zaključavanje stopala: dok je stopalo na tlu (po visini u animaciji), stoji na mjestu u svijetu i ne klizi
 	// (ostatak klizanja iz miješanja hoda, okreta i prijelaza); kod odraza se glatko pušta natrag animaciji
+	let hipNeed = 0;
 	for ( const s of [ 'L', 'R' ] ) {
 
 		const f = feet[ s ], fb = bones[ 'foot' + s ];
@@ -779,7 +1021,9 @@ function animate( dt ) {
 		fb.getWorldQuaternion( _fq );
 		const yaw = footYaw( _fq );
 		if ( down && ! f.planted && f.w < 0.6 ) { f.planted = true; f.pos.copy( _fa ); f.yaw = yaw; }
-		if ( f.planted && ( ! down || _fa.distanceTo( f.pos ) > 0.2 ) ) f.planted = false;
+		// otpusti i kad bi noga do zaključane točke morala biti potpuno ispružena (inače stopalo lebdi)
+		const reach = bones[ 'upperleg01' + s ].getWorldPosition( _fz ).distanceTo( f.pos ) > LEGLEN - 0.002;
+		if ( f.planted && ( ! down || _fa.distanceTo( f.pos ) > 0.2 || reach ) ) f.planted = false;
 		f.w += ( ( f.planted ? 1 : 0 ) - f.w ) * ( 1 - Math.exp( - dt * ( f.planted ? 30 : 16 ) ) );
 		if ( LOCK_OFF ) f.w = 0;
 		legIK( s, _fa.lerp( f.pos, f.w ) );
@@ -792,7 +1036,47 @@ function animate( dt ) {
 
 		}
 
+		if ( ! SOLE_OFF ) {
+
+			// stopalo (peta i jastučići): ništa ispod tla; zaključano stopalo dotiče tlo (ne lebdi)
+			const so = SOLE[ s ];
+			const hh = soleMin( s, 'heel' );
+			const dyF = hh < 0 ? - hh : - Math.min( hh, 0.03 ) * f.w;
+			if ( Math.abs( dyF ) > 0.0005 ) {
+
+				fb.getWorldPosition( _fa ); _fa.y += dyF;
+				legIK( s, _fa );
+
+			}
+
+			// stopalo bi trebalo stajati, a ne dosegne tlo (noga ispružena): kukovi se spuste (vidi hipFix)
+			if ( down ) { const left = soleMin( s, 'heel' ); if ( left > 0.0015 ) hipNeed = Math.max( hipNeed, left ); }
+
+			// prsti: kad se peta digne, prsti ostaju na tlu (savijaju se u zglobu) umjesto da uđu u tlo
+			let bend = 0, ht = soleMin( s, 'toe' );
+			for ( let it = 0; it < 3 && ht < - 0.001 && bend < 0.9; it ++ ) {
+
+				const more = Math.min( 0.9 - bend, Math.atan2( - ht, 0.045 ) );
+				bend += more; rotToes( s, so.sign * more );
+				ht = soleMin( s, 'toe' );
+
+			}
+
+			// na prstima (ples): ako ni najveće savijanje nije dovoljno, digne se cijelo stopalo
+			if ( ht < - 0.001 ) { fb.getWorldPosition( _fa ); _fa.y -= ht; legIK( s, _fa ); }
+			// kad prsti odu s tla, ne vraćaju se naglo nego se glatko ispravljaju
+			const keep = so.bend * Math.exp( - dt * 9 );
+			if ( keep > bend ) { rotToes( s, so.sign * ( keep - bend ) ); bend = keep; }
+			so.bend = bend;
+
+		}
+
 	}
+
+	// spuštanje kukova: raste za koliko stopalo ne dosegne tlo, a polako se vraća (do 3 cm)
+	A.hipFix = THREE.MathUtils.clamp( hipNeed > 0 ? A.hipFix + hipNeed * ( 1 - Math.exp( - dt * 8 ) ) : A.hipFix - dt * 0.01, 0, 0.03 );
+
+	if ( ! COLL_OFF ) handsOffBody( dt );
 
 	// emocija: glatki prijelaz težina izraza
 	const EM = EMO[ emo.name ];
@@ -942,17 +1226,25 @@ $( 'dbg' ).textContent = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2';
 
 const clock = new THREE.Timer();
 let fpsT = 0, fpsN = 0;
-window.__lik = { feet, setMode, openMenu, island, act, loco, emote, startEmote, mixer, clips, faceMask, ch, emo, setEmotion, EMO, hair, fwdLocal, anim, face, animate, bones, rest, THREE, renderer, scene, camera, root, meshes, cam, setView, updateCamera, key, rim };
+window.__lik = { PARTS, partPen, SOLE, soleMin, feet, setMode, openMenu, island, act, loco, emote, startEmote, mixer, clips, faceMask, ch, emo, setEmotion, EMO, hair, fwdLocal, anim, face, animate, bones, rest, THREE, renderer, scene, camera, root, meshes, cam, setView, updateCamera, key, rim };
 window.__capture = async ( frames = 1 ) => {
 
 	for ( let i = 0; i < frames; i ++ ) {
 
 		animate( 1 / 30 );
 		updateCamera( 1 );
+		window.__camHook?.( camera ); // alati za provjeru (lupa) postavljaju kameru sami
 		pipeline.render();
 
 	}
 
+	await renderer.backend.device?.queue.onSubmittedWorkDone?.();
+
+};
+
+window.__render = async ( n = 1 ) => { // iscrtaj bez pomaka vremena (alati za provjeru)
+
+	for ( let i = 0; i < n; i ++ ) { updateCamera( 1 ); window.__camHook?.( camera ); pipeline.render(); }
 	await renderer.backend.device?.queue.onSubmittedWorkDone?.();
 
 };

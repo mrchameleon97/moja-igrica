@@ -201,7 +201,7 @@ for ( const n of [ 'neck01', 'neck02', 'head', 'eyeL', 'eyeR' ] ) fwdLocal[ n ] 
 const skinKeyDir = uniform( new THREE.Vector3( 0.5, 0.6, 0.6 ).normalize() ), skinRimDir = uniform( new THREE.Vector3( - 0.5, 0.5, - 0.6 ).normalize() );
 const skinKeyCol = uniform( new THREE.Color( 1, 0.93, 0.87 ).multiplyScalar( 4.6 ) ), skinRimCol = uniform( new THREE.Color( 0.8, 0.88, 1 ).multiplyScalar( 2.6 ) );
 const faceMask = buildFaceMask( meshes.Human, bones.eyeL.getWorldPosition( new THREE.Vector3() ).y );
-prepareSwimsuit( meshes.Human, root );
+prepareSwimsuit( meshes.Human, root, clips.idle );
 function physical( src, extra ) {
 
 	const m = new THREE.MeshPhysicalNodeMaterial( { map: src.map, normalMap: src.normalMap || null, side: src.side } );
@@ -708,10 +708,12 @@ function legIK( s, target ) {
 }
 
 
-const feet = { L: { planted: false, w: 0, pos: new THREE.Vector3(), yaw: 0, prev: new THREE.Vector3() }, R: { planted: false, w: 0, pos: new THREE.Vector3(), yaw: 0, prev: new THREE.Vector3() } };
+const newFoot = () => ( { planted: false, w: 0, pos: new THREE.Vector3(), yaw: 0, prev: new THREE.Vector3(), pv: { on: false, w: 0, kind: '', i: - 1, p: new THREE.Vector3(), o: new THREE.Vector3() } } );
+const feet = { L: newFoot(), R: newFoot() };
 const _fz = new THREE.Vector3();
 const footYaw = q => { _fz.copy( footFwd ).applyQuaternion( q ); return Math.atan2( _fz.x, _fz.z ); };
 const _fa = new THREE.Vector3(), _fq = new THREE.Quaternion(), _fq2 = new THREE.Quaternion();
+const _pT = new THREE.Vector3(), _pH = new THREE.Vector3(), _fb = new THREE.Vector3(), _hipP = new THREE.Vector3();
 const LOCK_OFF = params.get( 'no' )?.includes( 'lock' ), SOLE_OFF = params.get( 'no' )?.includes( 'sole' );
 const _ta = new THREE.Vector3(), _tb = new THREE.Vector3(), _tq = new THREE.Quaternion();
 function rotToes( s, ang ) {
@@ -779,6 +781,30 @@ const SOLE = {};
 }
 
 const _sv = new THREE.Vector3();
+function soleLow( s, which, out ) { // kao soleMin, uz položaj te točke u svijetu; vraća [visina, indeks vrha]
+
+	const body = meshes.Human;
+	let m = 9, mi = - 1;
+	for ( const i of SOLE[ s ][ which ] ) {
+
+		body.getVertexPosition( i, _sv ).applyMatrix4( body.matrixWorld );
+		const h = _sv.y - island.groundAt( _sv.x, _sv.z );
+		if ( h < m ) { m = h; mi = i; out.copy( _sv ); }
+
+	}
+
+	_sl[ 0 ] = m; _sl[ 1 ] = mi;
+	return _sl;
+
+}
+const _sl = [ 0, - 1 ];
+// točka oko koje se stopalo okreće: prsti – jastučić (os zglobova prstiju, savijanje prstiju je ne pomiče); peta – stalni vrh
+function pivotPos( s, pv, out ) {
+
+	if ( pv.kind === 'toe' ) return bones[ 'toe1-1' + s ].getWorldPosition( out ).add( bones[ 'toe5-1' + s ].getWorldPosition( _sv ) ).multiplyScalar( 0.5 );
+	return meshes.Human.getVertexPosition( pv.i, out ).applyMatrix4( meshes.Human.matrixWorld );
+
+}
 function soleMin( s, which ) { // najniža točka tabana iznad tla (m)
 
 	const body = meshes.Human;
@@ -1020,13 +1046,57 @@ function animate( dt ) {
 		const down = h < footRest + ( f.planted ? 0.016 : 0.01 ) && v < ( f.planted ? 1.2 : 0.5 );
 		fb.getWorldQuaternion( _fq );
 		const yaw = footYaw( _fq );
-		if ( down && ! f.planted && f.w < 0.6 ) { f.planted = true; f.pos.copy( _fa ); f.yaw = yaw; }
+		// točka dodira dok stopalo nije cijelo na tlu: prsti pri odrazu (peta je već gore), peta pri doskoku.
+		// Ta točka miruje u svijetu, a stopalo se okreće oko nje (gležanj se pomakne za razliku o)
+		const pv = f.pv, lift = A.footY[ s ] - drop;
+		const pivOK = ! LOCK_OFF && ! ( emote.name && emote.w > 0.3 ); // samo pri kretanju (u plesu se noge križaju)
+		const hT = soleLow( s, 'toe', _pT )[ 0 ] + lift, [ hH0, iH ] = soleLow( s, 'heel', _pH ), hH = hH0 + lift;
+		const toe = hT < hH, hLow = toe ? hT : hH;
+		const hip = bones[ 'upperleg01' + s ].getWorldPosition( _hipP );
+		if ( pv.on ) {
+
+			// nova razlika: zaključana točka - ista točka stopala u animaciji (samo vodoravno)
+			const m = pivotPos( s, pv, _pT ), hk = pv.kind === 'toe' ? hT : hH;
+			pv.o.set( pv.p.x - m.x, 0, pv.p.z - m.z );
+			// predaleko od animacije: točka se polako povuče za njom (umjesto naglog otpuštanja)
+			const omax = pv.kind === 'toe' ? 0.1 : 0.04; // peta manje (pri doskoku u okretu bi inače stala na putanju druge noge)
+			if ( pv.o.length() > omax ) pv.o.setLength( omax );
+			// noga ne dosegne (ispružena pri odrazu): točka se pomakne točno toliko koliko treba
+			for ( let it = 0; it < 6 && hip.distanceTo( _fb.copy( _fa ).add( pv.o ) ) > LEGLEN - 0.002; it ++ ) pv.o.multiplyScalar( 0.8 );
+			pv.p.set( m.x + pv.o.x, pv.p.y, m.z + pv.o.z );
+			if ( hk > 0.008 || ! pivOK ) pv.on = false;
+
+		}
+
+		if ( down && ! f.planted && f.w < 0.6 ) {
+
+			// zaključa se točno ondje gdje se stopalo sada vidi (i odmah nakon otpuštanja: bez skoka, a mjesto je dosežno)
+			_fb.copy( _fa ).addScaledVector( pv.o, pv.w );
+			f.pos.lerpVectors( _fb, f.pos, f.w );
+			if ( f.w < 0.05 ) f.yaw = yaw;
+			f.planted = true; pv.on = false;
+
+		}
+
+		// zaključano mjesto predaleko od animacije (miješanje, okret): polako se povuče za njom
+		_fb.subVectors( f.pos, _fa ); if ( _fb.length() > 0.18 ) f.pos.copy( _fa ).add( _fb.setLength( 0.18 ) );
 		// otpusti i kad bi noga do zaključane točke morala biti potpuno ispružena (inače stopalo lebdi)
-		const reach = bones[ 'upperleg01' + s ].getWorldPosition( _fz ).distanceTo( f.pos ) > LEGLEN - 0.002;
-		if ( f.planted && ( ! down || _fa.distanceTo( f.pos ) > 0.2 || reach ) ) f.planted = false;
+		const reach = hip.distanceTo( f.pos ) > LEGLEN - 0.002;
+		if ( f.planted && ( ! down || reach ) ) {
+
+			f.planted = false; pv.w = 0;
+			// odraz: prednji dio stopala još na tlu – od sada miruje on (ondje gdje je bio dok je stopalo bilo zaključano)
+			if ( Math.min( hT, hH ) < 0.02 && pivOK ) { pv.on = true; pv.kind = 'toe'; pv.w = 1; pv.o.set( f.pos.x - _fa.x, 0, f.pos.z - _fa.z ); pv.p.copy( pivotPos( s, pv, _pT ) ).add( pv.o ); }
+
+		}
+
+		// doskok na petu (ili prste) prije nego stopalo stane cijelo
+		if ( ! pv.on && ! f.planted && f.w < 0.3 && pv.w < 0.05 && hLow < 0.005 && pivOK ) { pv.on = true; pv.kind = toe ? 'toe' : 'heel'; pv.i = iH; pv.w = 1; pv.o.set( 0, 0, 0 ); pivotPos( s, pv, pv.p ); }
+		// kad se odvoji od tla, razlika se glatko vraća animaciji (u zraku); dok stoji, ostaje (zaključano mjesto ju već sadrži)
+		if ( ! pv.on && ! f.planted ) pv.w *= Math.exp( - dt * 12 );
 		f.w += ( ( f.planted ? 1 : 0 ) - f.w ) * ( 1 - Math.exp( - dt * ( f.planted ? 30 : 16 ) ) );
 		if ( LOCK_OFF ) f.w = 0;
-		legIK( s, _fa.lerp( f.pos, f.w ) );
+		legIK( s, _fa.addScaledVector( pv.o, pv.w ).lerp( f.pos, f.w ) );
 		if ( f.w > 0.01 ) {
 
 			// smjer stopala ostaje dok se tijelo okreće iznad njega (nagib ostaje animaciji: peta-prsti)

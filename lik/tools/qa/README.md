@@ -23,3 +23,26 @@ varijablom `URL`. Treba Playwright (Chromium), numpy i matplotlib.
 | razmak stopala u osloncu (prosjek) | do 17 mm | ≤ 1 mm |
 | prodiranje šake u bedro/trup | 30+ mm | 4–15 mm |
 | nagli skok kosti | do 76 rad/s (ples) | ≤ 15 rad/s |
+
+## Klizanje stopala (prije → sada, ukupni put vrhova tabana koji klize po tlu, lijevo / desno)
+
+| Scenarij | Prije | Sada |
+|---|---|---|
+| hod (start s okretom ~170°) | 165 / 110 cm | 113 / 72 cm |
+| hod ravno (nakon okreta) | 35 / 41 cm | 22 / 16 cm |
+| trčanje | 134 / 102 cm | 104 / 67 cm |
+| okret 90° u mjestu | 64 / 23 cm | 44 / 13 cm |
+| hod s okretom | 191 / 133 cm | 143 / 80 cm |
+| pokazivanje, navijanje, naklon | 5–23 cm | 1–2 cm |
+
+`qa.js` za svako stopalo bilježi i stanje brave (`lock`, `pv` = točka dodira prsti/peta), pa se klizanje
+može rastaviti po fazama koraka.
+
+
+## Kupaći (`kupaci/`)
+
+Brza provjera kroja izvan preglednika: `node kupaci/dump.js` izveze mrežu (koordinate kroja, težine ruku,
+položaj u stajanju), `kroj.py` je preslika polja iz `lik/swim.js`, `render.py izlaz.png` iscrta tijelo s
+maskom i porubom iz šest pogleda (sekunde, bez GPU-a), a `strapcheck.py` po kutu oko ramena ispiše koliko
+je sredina naramenice udaljena od ruba (stari jednodijelni: do −3 mm na vrhu ramena = rupa; sada 10–13 mm
+cijelim putem). Skripte se pokreću iz mape u kojoj su izvezene datoteke.

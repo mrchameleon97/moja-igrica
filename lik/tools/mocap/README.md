@@ -13,8 +13,8 @@ Ulaz: BVH datoteke iz [Bandai Namco Research Motiondataset](https://github.com/B
   ulaze u tlo), kraj plesa, zapis u int16
 - `procidle.py` – stajanje: skup nema mirnog stajanja (samo plesne poze), pa se gradi iz neutralne poze
   (prvi kadar mahanja) sa sporim prebacivanjem težine s noge na nogu; stopala drži IK dviju kostiju, a
-  ruke se istim IK-om spuštaju uz bokove (šaka uz bok bedra, dlan prema bedru,
-  uvijanje raspodijeljeno na podlakticu i zglob)
+  ruke se istim IK-om spuštaju uz bokove (šaka uz bok bedra, dlan prema bedru, lakat okrenut prema
+  natrag a ne van, uvijanje raspodijeljeno na podlakticu i zglob)
 - `sheet.py` – brzi kontakt-list BVH snimke (sprijeda i sa strane) za odabir klipova:
   `python3 sheet.py izlaz.png dataset-2_walk_normal_004:60:120 …`
 

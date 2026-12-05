@@ -42,6 +42,7 @@ function frame( dt ) {
 		r[ 'cp' + s ] = nc ? [ cx / nc, cz / nc ] : null;
 		r[ 'low' + s ] = mi >= 0 ? [ P[ mi * 3 ], P[ mi * 3 + 1 ], P[ mi * 3 + 2 ] ] : null;
 		r[ 'lock' + s ] = L.feet[ s ].w;
+		{ const pv = L.feet[ s ].pv; if ( pv ) r[ 'pv' + s ] = [ pv.on ? 1 : 0, pv.kind, + pv.w.toFixed( 2 ), + pv.o.length().toFixed( 3 ), L.feet[ s ].planted ? 1 : 0 ]; }
 
 	}
 

@@ -8,7 +8,7 @@ kraj ognjišta, sunce zađe, upali se vatra i izađu zvijezde. Napredak se sprem
 Prijašnja igra, **Krila sumraka** (letenje jedrilicom), nalazi se u mapi [`krila/`](krila/).
 
 **Lik na otoku** ([`lik/`](lik/)) je pokušaj fotorealističnog animiranog lika u stvarnom vremenu:
-plavokosa djevojka (21 g., u sportskom jednodijelnom kupaćem kostimu, bosa) napravljena u headless Blenderu s MPFB-om (MakeHuman, CC0), s
+plavokosa djevojka (21 g., u sportskom dvodijelnom kupaćem, bosa) napravljena u headless Blenderu s MPFB-om (MakeHuman, CC0), s
 52 ARKit izraza lica i kosturom od 163 kosti, na malom otoku (~50 m): teren s fotoskeniranim
 slojevima (pijesak, trava, zemlja, stijena), vlati trave, more s valovima i prozirnošću, nebo iz
 HDR fotografije (Poly Haven, CC0), drvo, grmlje, stijene, mol i ognjište.
@@ -25,10 +25,11 @@ s noge na nogu (stopala drži IK); jednokratni pokreti: mahanje, naklon, pokaziv
 (21 s) – pomak i okret na kraju pokreta prelaze na lik pa se ne vraća klizanjem.
 Povrh mocapa: noge na neravnom tlu (IK dviju kostiju, tijelo se spusti za niže stopalo), nagib u
 zavoju, disanje, pogled i glava prate kameru, treptanje, devet emocija lica, osmijeh.
-Kupaći kostim je sloj u shaderu kože (rubovi analitički iz položaja u mirovanju, jednolik porub,
-pletivo), a ispod njega je geometrija zaglađena (`lik/swim.js`).
+Kupaći (gornji dio s naramenicama preko ramena do leđne trake + gaćice) je sloj u shaderu kože: rubovi su
+analitički iz položaja u mirovanju, a na ramenima iz poze stajanja (da naramenica u stajanju bude ravna),
+jednolik porub, pletivo; ispod njega je geometrija zaglađena (`lik/swim.js`).
 Stopala: ispravljen nagib stopala iz mocapa i zaključavanje stopala na tlu dok nosi težinu (zakretanje samo
-oko okomice). Stopalo se na tlo postavlja po stvarnim točkama tabana iz mreže (ne po kosti gležnja): ništa ne
+oko okomice); pri odrazu miruje jastučić stopala (peta se diže oko njega), pri doskoku peta. Stopalo se na tlo postavlja po stvarnim točkama tabana iz mreže (ne po kosti gležnja): ništa ne
 ulazi u tlo i oslonac ne lebdi, prsti se pri odrazu savijaju u zglobu, a kad noga ne dosegne tlo, kukovi se
 malo spuste. Šake i podlaktice ne ulaze u bedra i trup (dijelovi tijela izmjereni iz mreže, ruka se odmakne
 u ramenu), prsti opuštene šake su skupljeni. Provjera se radi mjerenjem mreže (`lik/tools/qa/`).

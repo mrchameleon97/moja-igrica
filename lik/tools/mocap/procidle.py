@@ -54,6 +54,15 @@ def handPose(q,t,s,sg):
     W=worldW(q);P=pos(q,t);hd=P[f'finger3-1.{s}']-P[f'wrist.{s}'];ac=P[f'finger5-1.{s}']-P[f'finger2-1.{s}']
     setWorld(q,f'wrist.{s}',kabsch2(hd,ac,hdT,acT)@W[f'wrist.{s}'])
     print('ruka',s,'uvijanje podlaktice',round(np.degrees(ang),1))
+POLE=np.array([0.,0.,-1.])  # lakat prema natrag (ne prema van): u mirnom stajanju bez "garda"
+def elbowPole(q,t,s,sg):
+    # zakret cijele ruke oko osi rame→zglob tako da lakat gleda u smjeru POLE (šaka ostaje na mjestu)
+    P=pos(q,t);H=P[f'upperarm01.{s}'];K=P[f'lowerarm01.{s}'];A=P[f'wrist.{s}']
+    ax=(A-H)/np.linalg.norm(A-H)
+    e=K-H;e-=ax*np.dot(e,ax);d=np.array([sg*POLE[0],POLE[1],POLE[2]]);d-=ax*np.dot(d,ax)
+    ang=np.arctan2(np.dot(np.cross(e,d),ax),np.dot(e,d))
+    rot(q,f'upperarm01.{s}',r.axang(ax,ang))
+    print('lakat',s,'zakret',round(np.degrees(ang),1),'°')
 def make(fn,frame,N=360):
     m,Q,T,yl=r.bake(fn,frame,frame+1,'once')
     q0=Q[0];t0=T[0].copy()
@@ -62,6 +71,7 @@ def make(fn,frame,N=360):
     for s,sg in (('L',1),('R',-1)):
         hip=P0[f'upperleg01.{s}'];tw=np.array([hip[0]+sg*HX,P0[f'wrist.{s}'][1]+HY,hip[2]+HZ])
         ik2(q0,t0,f'upperarm01.{s}',f'lowerarm01.{s}',f'wrist.{s}',tw)
+        elbowPole(q0,t0,s,sg)
         handPose(q0,t0,s,sg)
     P0=pos(q0,t0);W0=worldW(q0)
     for s in 'LR': print('idle',s,'wrist',np.round(P0[f'wrist.{s}'],3),'elbow',np.round(P0[f'lowerarm01.{s}'],3))

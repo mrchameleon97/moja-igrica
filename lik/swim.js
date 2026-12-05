@@ -1,32 +1,69 @@
-// Jednodijelni sportski kupaći kostim kao sloj materijala kože: priljubljena tkanina nema vlastitu debljinu,
-// pa se crta na tijelu. Rubovi su analitički (iz položaja vrha u mirovanju, u metrima), pa su oštri po pikselu.
+// Dvodijelni sportski kupaći (gornji dio s naramenicama + gaćice) kao sloj materijala kože: priljubljena tkanina
+// nema vlastitu debljinu, pa se crta na tijelu. Rubovi su analitički (iz položaja vrha u mirovanju, u metrima), pa su oštri po pikselu.
 import * as THREE from 'three/webgpu';
-import { attribute, abs, float, max, min, smoothstep, fwidth, mix } from 'three/tsl';
+import { attribute, abs, atan, float, max, min, smoothstep, fwidth, mix } from 'three/tsl';
 
-// u mirovanju: položaj svakog vrha (m, u prostoru lika) i koliko ga pomiču kosti ruku
-export function prepareSwimsuit( body, root ) {
+// koordinate kroja: položaj svakog vrha u mirovanju (m, u prostoru lika) i koliko ga pomiču kosti ruku. Na ramenima
+// (iznad ~1,25 m) kroj slijedi kožu iz poze stajanja (idleClip): kosti ključne kosti i ramena pri spuštenim rukama
+// pomaknu kožu bočno, pa bi ravna naramenica iz mirovanja u stajanju bila izlomljena.
+export function prepareSwimsuit( body, root, idleClip ) {
 
 	const g = body.geometry, pa = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
-	root.updateMatrixWorld( true );
-	const inv = root.matrixWorld.clone().invert(), K = root.scale.x, v = new THREE.Vector3();
 	const names = body.skeleton.bones.map( b => b.name );
-	const n = pa.count, R = new Float32Array( n * 3 ), A = new Float32Array( n );
+	const n = pa.count, A = new Float32Array( n );
 	for ( let i = 0; i < n; i ++ ) {
 
-		body.getVertexPosition( i, v ); // s kostima u mirovanju
-		v.applyMatrix4( body.matrixWorld ).applyMatrix4( inv ).multiplyScalar( K );
-		R[ i * 3 ] = v.x; R[ i * 3 + 1 ] = v.y; R[ i * 3 + 2 ] = v.z;
 		let a = 0;
 		for ( let k = 0; k < 4; k ++ ) if ( /arm|wrist|finger|metacarpal|shoulder/.test( names[ si.getComponent( i, k ) ] ) ) a += sw.getComponent( i, k );
 		A[ i ] = a;
 
 	}
 
-	g.setAttribute( 'restP', new THREE.BufferAttribute( R, 3 ) );
+	const pose = () => {
+
+		root.updateMatrixWorld( true );
+		const inv = root.matrixWorld.clone().invert(), K = root.scale.x, v = new THREE.Vector3(), out = new Float32Array( n * 3 );
+		for ( let i = 0; i < n; i ++ ) {
+
+			body.getVertexPosition( i, v );
+			v.applyMatrix4( body.matrixWorld ).applyMatrix4( inv ).multiplyScalar( K );
+			out[ i * 3 ] = v.x; out[ i * 3 + 1 ] = v.y; out[ i * 3 + 2 ] = v.z;
+
+		}
+
+		return out;
+
+	};
+
+	const R = pose(); // s kostima u mirovanju
+	const C = R.slice();
+	if ( idleClip ) {
+
+		const saved = body.skeleton.bones.map( b => [ b.position.clone(), b.quaternion.clone(), b.scale.clone() ] );
+		const mx = new THREE.AnimationMixer( root ), ac = mx.clipAction( idleClip );
+		ac.play(); mx.update( 0 );
+		const Pi = pose();
+		ac.stop(); mx.uncacheRoot( root );
+		body.skeleton.bones.forEach( ( b, j ) => { b.position.copy( saved[ j ][ 0 ] ); b.quaternion.copy( saved[ j ][ 1 ] ); b.scale.copy( saved[ j ][ 2 ] ); } );
+		root.updateMatrixWorld( true );
+		// pomak cijelog trupa (njihanje kukova u klipu) se ne prenosi: prosjek po prsima
+		const off = [ 0, 0, 0 ]; let m = 0;
+		for ( let i = 0; i < n; i ++ ) if ( A[ i ] < 0.05 && R[ i * 3 + 1 ] > 1.1 && R[ i * 3 + 1 ] < 1.3 ) { for ( let k = 0; k < 3; k ++ ) off[ k ] += Pi[ i * 3 + k ] - R[ i * 3 + k ]; m ++; }
+		for ( let k = 0; k < 3; k ++ ) off[ k ] /= Math.max( 1, m );
+		for ( let i = 0; i < n; i ++ ) {
+
+			const w = ss( 1.25, 1.33, R[ i * 3 + 1 ] );
+			if ( w > 0 ) for ( let k = 0; k < 3; k ++ ) C[ i * 3 + k ] += w * ( Pi[ i * 3 + k ] - R[ i * 3 + k ] - off[ k ] );
+
+		}
+
+	}
+
+	g.setAttribute( 'restP', new THREE.BufferAttribute( C, 3 ) );
 	g.setAttribute( 'armW', new THREE.BufferAttribute( A, 1 ) );
 	// nagib polja ruba po površini (po vrhu, iz susjeda): d / nagib ≈ prava udaljenost do ruba za jednako širok obrub
 	const D = new Float32Array( n );
-	for ( let i = 0; i < n; i ++ ) D[ i ] = suitField( R[ i * 3 ], R[ i * 3 + 1 ], R[ i * 3 + 2 ], A[ i ] );
+	for ( let i = 0; i < n; i ++ ) D[ i ] = suitField( C[ i * 3 ], C[ i * 3 + 1 ], C[ i * 3 + 2 ], A[ i ] );
 	const G = new Float32Array( n ).fill( 0.35 ), idx = g.index;
 	for ( let t = 0; t < idx.count; t += 3 ) {
 
@@ -34,7 +71,7 @@ export function prepareSwimsuit( body, root ) {
 		for ( let k = 0; k < 3; k ++ ) {
 
 			const i = v3[ k ], j = v3[ ( k + 1 ) % 3 ];
-			const l = Math.hypot( R[ i * 3 ] - R[ j * 3 ], R[ i * 3 + 1 ] - R[ j * 3 + 1 ], R[ i * 3 + 2 ] - R[ j * 3 + 2 ] );
+			const l = Math.hypot( C[ i * 3 ] - C[ j * 3 ], C[ i * 3 + 1 ] - C[ j * 3 + 1 ], C[ i * 3 + 2 ] - C[ j * 3 + 2 ] );
 			if ( l < 1e-5 ) continue;
 			const gr = Math.min( 3, Math.abs( D[ i ] - D[ j ] ) / l );
 			if ( gr > G[ i ] ) G[ i ] = gr; if ( gr > G[ j ] ) G[ j ] = gr;
@@ -48,7 +85,7 @@ export function prepareSwimsuit( body, root ) {
 
 }
 
-// podstava kostima: vrh grudi se zamijeni plohom sfere prilagođene okolini, prepone se zagladi
+// podstava kupaćeg: vrh grudi se zamijeni plohom sfere prilagođene okolini, prepone se zagladi
 // (Laplace), pa se normale ponovno izračunaju.
 function smoothUnderSuit( g, R ) {
 
@@ -162,40 +199,55 @@ function lstsq( X, Y ) {
 
 }
 
-// isto polje u JS-u (za nagib po vrhu)
+// isto polje u JS-u (za nagib po vrhu); mora ostati jednako TSL inačici niže
 const ss = ( a, b, v ) => { const t = Math.min( 1, Math.max( 0, ( v - a ) / ( b - a ) ) ); return t * t * ( 3 - 2 * t ); };
+const lerp = ( a, b, t ) => a + ( b - a ) * t;
 function suitField( px, y, z, arm ) {
 
-	const x = Math.abs( px ), CR = 0.822, front = ss( - 0.02, 0.03, z - 0.03 );
-	const cutF = CR - 0.012 + ss( 0.035, 0.16, x ) * ( 1.0 - CR ), cutB = CR - 0.012 + ss( 0.035, 0.17, x ) * ( 0.905 - CR );
-	const cut = cutB + ( cutF - cutB ) * front;
-	const topF = 1.305 + ss( 0, 0.085, x ) * 0.055, topB = 1.17 + ss( 0.02, 0.09, x ) * 0.17;
-	const top = Math.min( topB + ( topF - topB ) * front, 1.36 - ss( 0.085, 0.13, x ) * 0.075 );
-	const bodyD = Math.min( y - cut, top - y );
-	const strapD = Math.min( 0.017 - Math.abs( x - 0.092 ), 1.47 - y, y - 1.2 );
-	return Math.min( Math.max( bodyD, strapD ), ( 0.45 - arm ) * 0.04 );
+	const x = Math.abs( px ), front = ss( - 0.02, 0.03, z - 0.03 );
+	const top = lerp( 1.212 + 0.035 * ss( 0.10, 0.15, x ), 1.205 + 0.095 * ss( 0.004, 0.082, x ) - 0.05 * ss( 0.098, 0.15, x ), front );
+	const bot = lerp( 1.183, 1.137, front );
+	const braD = Math.min( y - bot, top - y );
+	const dz = z - 0.035, dy = y - 1.30, th = Math.atan2( - ( dz + dy ), dy - dz ) + 2.356;
+	const xs = lerp( 0.083 + 0.017 * Math.min( 1, Math.max( 0, ( y - 1.30 ) / 0.13 ) ), 0.088 + 0.012 * Math.min( 1, Math.max( 0, ( y - 1.21 ) / 0.22 ) ), ss( 1.3, 1.85, th ) );
+	const strapD = Math.min( 0.0115 - Math.abs( x - xs ), y - ( bot + 0.012 ), 1.47 - y );
+	const CR = 0.822;
+	const cut = lerp( CR - 0.012 + ss( 0.035, 0.175, x ) * ( 0.878 - CR ), CR - 0.012 + ss( 0.035, 0.16, x ) * ( 0.935 - CR ), front );
+	const waist = lerp( 0.962, 0.952, front ) + 0.012 * ss( 0.08, 0.16, x );
+	const briefD = Math.min( y - cut, waist - y );
+	return Math.min( Math.max( braD, strapD, briefD ), ( 0.8 - arm ) * 0.04 );
 
 }
 
-// TSL: { mask (0..1, kostim), trim (bijeli obrub uz rub) }
+// TSL: { mask (0..1, kupaći), trim (bijeli obrub uz rub) }
 export function swimsuitNodes() {
 
 	const p = attribute( 'restP', 'vec3' ), arm = attribute( 'armW', 'float' );
 	const x = abs( p.x ), y = p.y, z = p.z;
+	const front = smoothstep( - 0.02, 0.03, z.sub( 0.03 ) ); // 1 = prednja strana tijela
+	// gornji dio: košarice (gornji rub se od sredine diže do vrha košarice uz naramenicu, pa se spušta prema pazuhu),
+	// traka ispod grudi sprijeda, straga ravna leđna traka
+	const topF = float( 1.205 ).add( smoothstep( 0.004, 0.082, x ).mul( 0.095 ) ).sub( smoothstep( 0.098, 0.15, x ).mul( 0.05 ) );
+	const topB = float( 1.212 ).add( smoothstep( 0.10, 0.15, x ).mul( 0.035 ) );
+	const top = mix( topB, topF, front ), bot = mix( float( 1.183 ), float( 1.137 ), front );
+	const braD = min( y.sub( bot ), top.sub( y ) );
+	// naramenica (širina 2,3 cm): ravna crta od vrha košarice do vrha ramena i od ramena do leđne trake; prednji i
+	// stražnji dio se spajaju po kutu oko vodoravne osi kroz rame (0 sprijeda, π/2 na vrhu ramena, π straga).
+	// Ne ovisi o težinama kostiju ruke, pa se na vrhu ramena ne gubi.
+	const dz = z.sub( 0.035 ), dy = y.sub( 1.30 );
+	const th = atan( dz.add( dy ).negate(), dy.sub( dz ) ).add( 2.356 );
+	const xsF = float( 0.083 ).add( y.sub( 1.30 ).div( 0.13 ).clamp( 0, 1 ).mul( 0.017 ) );
+	const xsB = float( 0.088 ).add( y.sub( 1.21 ).div( 0.22 ).clamp( 0, 1 ).mul( 0.012 ) );
+	const xs = mix( xsF, xsB, smoothstep( 1.3, 1.85, th ) );
+	const strapD = min( min( float( 0.0115 ).sub( abs( x.sub( xs ) ) ), y.sub( bot.add( 0.012 ) ) ), float( 1.47 ).sub( y ) );
+	// gaćice: struk ispod pupka, otvor za nogu uz međunožje ravno pa se diže prema boku; straga niže (pokriva stražnjicu)
 	const CR = 0.822; // međunožje
-	const front = smoothstep( - 0.02, 0.03, z.sub( 0.03 ) );
-	// otvor za nogu: uz međunožje ravno (~7 cm), prema boku se diže; straga niže (pokriva stražnjicu)
-	const cutF = float( CR - 0.012 ).add( smoothstep( 0.035, 0.16, x ).mul( 1.0 - CR ) );
-	const cutB = float( CR - 0.012 ).add( smoothstep( 0.035, 0.17, x ).mul( 0.905 - CR ) );
+	const cutF = float( CR - 0.012 ).add( smoothstep( 0.035, 0.16, x ).mul( 0.935 - CR ) );
+	const cutB = float( CR - 0.012 ).add( smoothstep( 0.035, 0.175, x ).mul( 0.878 - CR ) );
 	const cut = mix( cutB, cutF, front );
-	// gornji rub: sprijeda okrugli izrez iznad grudi, straga izrez do sredine leđa, bočno ispod pazuha
-	const topF = float( 1.305 ).add( smoothstep( 0, 0.085, x ).mul( 0.055 ) );
-	const topB = float( 1.17 ).add( smoothstep( 0.02, 0.09, x ).mul( 0.17 ) );
-	const top = min( mix( topB, topF, front ), float( 1.36 ).sub( smoothstep( 0.085, 0.13, x ).mul( 0.075 ) ) );
-	const bodyD = min( y.sub( cut ), top.sub( y ) );
-	// naramenice preko ramena
-	const strapD = min( min( float( 0.017 ).sub( abs( x.sub( 0.092 ) ) ), float( 1.47 ).sub( y ) ), y.sub( 1.2 ) );
-	const d = min( max( bodyD, strapD ), float( 0.45 ).sub( arm ).mul( 0.04 ) ); // > 0 = kostim (m do ruba)
+	const waist = mix( float( 0.962 ), float( 0.952 ), front ).add( smoothstep( 0.08, 0.16, x ).mul( 0.012 ) );
+	const briefD = min( y.sub( cut ), waist.sub( y ) );
+	const d = min( max( max( braD, strapD ), briefD ), float( 0.8 ).sub( arm ).mul( 0.04 ) ); // > 0 = tkanina (m do ruba)
 	// d nije prava udaljenost po površini (npr. visina na vodoravnom ramenu): dijeli se nagibom po površini
 	const dist = d.div( attribute( 'suitG', 'float' ) );
 	const aa = fwidth( dist ).mul( 0.8 ).add( 0.0002 );

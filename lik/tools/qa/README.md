@@ -14,3 +14,12 @@ bez iscrtavanja (30 kadrova/s), a mreža tijela se svaki kadar skinira na proces
 
 Pokreće se uz lokalni poslužitelj (`python3 -m http.server 8766` u korijenu repozitorija); drugi URL se zada
 varijablom `URL`. Treba Playwright (Chromium), numpy i matplotlib.
+
+## Rezultat zadnje dorade (prije → sada, najgori slučaj po scenariju)
+
+| Mjera | Prije | Sada |
+|---|---|---|
+| prodiranje stopala u tlo | do 96 mm (trčanje) | ≤ 1,5 mm |
+| razmak stopala u osloncu (prosjek) | do 17 mm | ≤ 1 mm |
+| prodiranje šake u bedro/trup | 30+ mm | 4–15 mm |
+| nagli skok kosti | do 76 rad/s (ples) | ≤ 15 rad/s |

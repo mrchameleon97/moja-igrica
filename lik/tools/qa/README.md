@@ -46,3 +46,7 @@ položaj u stajanju), `kroj.py` je preslika polja iz `lik/swim.js`, `render.py i
 maskom i porubom iz šest pogleda (sekunde, bez GPU-a), a `strapcheck.py` po kutu oko ramena ispiše koliko
 je sredina naramenice udaljena od ruba (stari jednodijelni: do −3 mm na vrhu ramena = rupa; sada 10–13 mm
 cijelim putem). Skripte se pokreću iz mape u kojoj su izvezene datoteke.
+
+`pukotine.py` provjeri da se mreža u pozi nigdje ne rastvara: kopije vrha na šavu UV-a moraju ostati na istom
+mjestu, a spojena mreža ne smije imati rubnih bridova. Tako je nađena pukotina u preponama (zaglađivanje ispod
+kupaćeg pomicalo je kopije na šavu svaku prema svojim susjedima, razmak do 7 cm); sada 0 mm i 0 rubova.

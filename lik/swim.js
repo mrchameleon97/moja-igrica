@@ -91,10 +91,15 @@ function smoothUnderSuit( g, R ) {
 
 	const pa = g.attributes.position, na = g.attributes.normal, idx = g.index, n = pa.count;
 	const S = ( e0, e1, v ) => THREE.MathUtils.smoothstep( v, Math.min( e0, e1 ), Math.max( e0, e1 ) ) * ( e0 > e1 ? - 1 : 1 ) + ( e0 > e1 ? 1 : 0 );
+	// vrhovi na šavu UV-a (isti položaj, više kopija) zaglađuju se kao jedan vrh: inače se svaka kopija pomakne prema
+	// svojim susjedima pa se mreža u pozi rastvori (pukotina)
+	const key = i => Math.round( R[ i * 3 ] * 2000 ) + ',' + Math.round( R[ i * 3 + 1 ] * 2000 ) + ',' + Math.round( R[ i * 3 + 2 ] * 2000 );
+	const rep = new Int32Array( n ), first = new Map();
+	for ( let i = 0; i < n; i ++ ) { const k = key( i ); if ( ! first.has( k ) ) first.set( k, i ); rep[ i ] = first.get( k ); }
 	const nb = Array.from( { length: n }, () => [] );
 	for ( let t = 0; t < idx.count; t += 3 ) {
 
-		const a = idx.getX( t ), b = idx.getX( t + 1 ), c = idx.getX( t + 2 );
+		const a = rep[ idx.getX( t ) ], b = rep[ idx.getX( t + 1 ) ], c = rep[ idx.getX( t + 2 ) ];
 		nb[ a ].push( b, c ); nb[ b ].push( a, c ); nb[ c ].push( a, b );
 
 	}
@@ -131,7 +136,7 @@ function smoothUnderSuit( g, R ) {
 	for ( let i = 0; i < n; i ++ ) {
 
 		w[ i ] = S( 0.09, 0.04, dist( i, [ 0, 0.845, 0.05 ] ) ) * S( - 0.01, 0.025, R[ i * 3 + 2 ] );
-		if ( w[ i ] > 0 ) { act.push( i ); touched[ i ] = 1; }
+		if ( w[ i ] > 0 ) { if ( rep[ i ] === i ) act.push( i ); touched[ i ] = 1; }
 
 	}
 
@@ -151,15 +156,17 @@ function smoothUnderSuit( g, R ) {
 
 	}
 
+	for ( let i = 0; i < n; i ++ ) if ( touched[ i ] && rep[ i ] !== i ) for ( let k = 0; k < 3; k ++ ) P[ i * 3 + k ] = P[ rep[ i ] * 3 + k ];
+
 	// upis položaja + nove normale (zbroj normala susjednih trokuta; vrhovi na šavu UV-a dijele normalu po položaju)
-	const v = new THREE.Vector3(), key = i => Math.round( R[ i * 3 ] * 2000 ) + ',' + Math.round( R[ i * 3 + 1 ] * 2000 ) + ',' + Math.round( R[ i * 3 + 2 ] * 2000 );
+	const v = new THREE.Vector3();
 	const ring = new Uint8Array( n );
-	for ( let i = 0; i < n; i ++ ) if ( touched[ i ] ) { ring[ i ] = 1; for ( const j of nb[ i ] ) ring[ j ] = 1; }
+	for ( let i = 0; i < n; i ++ ) if ( touched[ i ] ) { ring[ rep[ i ] ] = 1; for ( const j of nb[ rep[ i ] ] ) ring[ j ] = 1; }
 	const acc = new Map(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3();
 	for ( let t = 0; t < idx.count; t += 3 ) {
 
 		const a = idx.getX( t ), b = idx.getX( t + 1 ), c = idx.getX( t + 2 );
-		if ( ! ( ring[ a ] || ring[ b ] || ring[ c ] ) ) continue;
+		if ( ! ( ring[ rep[ a ] ] || ring[ rep[ b ] ] || ring[ rep[ c ] ] ) ) continue;
 		e1.set( P[ b * 3 ] - P[ a * 3 ], P[ b * 3 + 1 ] - P[ a * 3 + 1 ], P[ b * 3 + 2 ] - P[ a * 3 + 2 ] );
 		e2.set( P[ c * 3 ] - P[ a * 3 ], P[ c * 3 + 1 ] - P[ a * 3 + 1 ], P[ c * 3 + 2 ] - P[ a * 3 + 2 ] );
 		fn.crossVectors( e1, e2 );

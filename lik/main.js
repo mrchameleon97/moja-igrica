@@ -137,6 +137,72 @@ root.updateMatrixWorld( true );
 		if ( ref ) {
 
 			const saved = Object.values( bones ).map( b => [ b, b.position.clone(), b.quaternion.clone() ] );
+			// zakreti: klipovi su apsolutni lokalni zakreti kostiju ženskog kostura. Kosti drugog modela u mirovanju stoje
+			// drukčije (kralježnica do 16°, kukovi i ramena do 10°), pa bi isti lokalni zakreti savili leđa i odveli ruke
+			// unatrag. Zato se po kadru računa svjetski zakret kosti ženskog kostura (Wf) i prenese: trup, vrat, glava i
+			// ključne kosti zadrže vlastito držanje (Wm = Wf·Wf0⁻¹·Wm0), nadlaktice, podlaktice i bedra smjer kosti (gledaju kamo i
+			// kod nje), a potkoljenica i stopalo lokalnu razliku od mirovanja (inače bi preuzeli njezin položaj koljena prema unutra)
+			if ( ref.rest ) {
+
+				const order = []; bones.root.traverse( o => { if ( o.isBone ) order.push( o ); } );
+				const RF = {}, RM = {}, F0 = {}, M0 = {}, C = {};
+				const Yv = new THREE.Vector3( 0, 1, 0 ), a = new THREE.Vector3(), b = new THREE.Vector3(), S = new THREE.Quaternion();
+				for ( const bn of order ) {
+
+					const n = bn.name, pn = bn.parent.isBone ? bn.parent.name : null;
+					RF[ n ] = ref.rest[ n ] ? new THREE.Quaternion().fromArray( ref.rest[ n ] ) : bn.quaternion.clone();
+					RM[ n ] = bn.quaternion.clone();
+					F0[ n ] = pn ? F0[ pn ].clone().multiply( RF[ n ] ) : RF[ n ].clone();
+					M0[ n ] = pn ? M0[ pn ].clone().multiply( RM[ n ] ) : RM[ n ].clone();
+					if ( n === 'root' ) C[ n ] = new THREE.Quaternion();
+					else if ( /^(lowerleg|foot|toe)/.test( n ) ) C[ n ] = null; // lokalno: koljeno i stopalo savijaju se kao kod nje, ali iz vlastitog oblika noge
+					else if ( /^(spine|neck|head|clavicle)/.test( n ) ) C[ n ] = F0[ n ].clone().invert().multiply( M0[ n ] );
+					else {
+
+						a.copy( Yv ).applyQuaternion( M0[ n ] ); b.copy( Yv ).applyQuaternion( F0[ n ] );
+						C[ n ] = F0[ n ].clone().invert().multiply( S.setFromUnitVectors( a, b ) ).multiply( M0[ n ] );
+
+					}
+
+				}
+
+				const Wf = {}, Wm = {}, ql = new THREE.Quaternion(), qi = new THREE.Quaternion();
+				for ( const c of Object.values( clips ) ) {
+
+					const T = {};
+					for ( const t of c.tracks ) if ( t.name.endsWith( '.quaternion' ) ) T[ t.name.slice( 0, - 11 ) ] = t.values;
+					const M = T.root.length / 4;
+					for ( let i = 0; i < M; i ++ ) {
+
+						for ( const bn of order ) {
+
+							const n = bn.name, pn = bn.parent.isBone ? bn.parent.name : null, v = T[ n ];
+							ql.copy( v ? ql.fromArray( v, i * 4 ) : RF[ n ] );
+							Wf[ n ] = ( Wf[ n ] || new THREE.Quaternion() ).copy( pn ? Wf[ pn ] : qi.identity() ).multiply( ql );
+							if ( v ) {
+
+								if ( C[ n ] ) {
+
+									Wm[ n ] = ( Wm[ n ] || new THREE.Quaternion() ).copy( Wf[ n ] ).multiply( C[ n ] );
+									qi.copy( pn ? Wm[ pn ] : qi.identity() ).invert().multiply( Wm[ n ] ).normalize().toArray( v, i * 4 );
+
+								} else {
+
+									qi.copy( RF[ n ] ).invert().premultiply( RM[ n ] ).multiply( ql ).normalize().toArray( v, i * 4 ); // RM·RF⁻¹·q
+									Wm[ n ] = ( Wm[ n ] || new THREE.Quaternion() ).copy( Wm[ pn ] ).multiply( qi );
+
+								}
+
+							} else Wm[ n ] = ( Wm[ n ] || new THREE.Quaternion() ).copy( pn ? Wm[ pn ] : qi.identity() ).multiply( RM[ n ] );
+
+						}
+
+					}
+
+				}
+
+			}
+
 			const y0 = W( 'footL' ).y, fL = bones.footL, fR = bones.footR, p = new THREE.Vector3();
 			for ( const [ n, c ] of Object.entries( clips ) ) {
 
@@ -1138,7 +1204,13 @@ function animate( dt ) {
 	worldRot( 'root', Zh, A.lean );
 	worldRot( 'spine03', Zh, - A.lean * 0.4 );
 	// širi stav (muški lik: deblja bedra i listovi, a glumica hoda gotovo po crti)
-	if ( LIK.legSpread ) { worldRot( 'upperleg01L', Zh, LIK.legSpread ); worldRot( 'upperleg01R', Zh, - LIK.legSpread ); }
+	if ( LIK.legSpread ) {
+
+		// u stajanju malo širi stav nego u hodu (muški model: uži kukovi u odnosu na ramena nego kod nje)
+		const sp = LIK.legSpread * THREE.MathUtils.lerp( 1.6, 1, Math.min( 1, ch.speed / 0.6 ) );
+		worldRot( 'upperleg01L', Zh, sp ); worldRot( 'upperleg01R', Zh, - sp );
+
+	}
 
 	// disanje (aditivno na mocap)
 	const br = Math.sin( t * 1.6 ) * ( 1 - Math.min( 1, ch.speed ) * 0.5 );

@@ -67,6 +67,8 @@ function frame( dt ) {
 	// zglobovi (svijet) i kutna brzina kostiju (lokalno, rad/s)
 	const J = {}, v = new T.Vector3();
 	for ( const n of Q.KB ) { L.bones[ n ].getWorldPosition( v ); J[ n ] = [ + v.x.toFixed( 4 ), + v.y.toFixed( 4 ), + v.z.toFixed( 4 ) ]; }
+	// vrh glave i nos (smjer glave): točke u prostoru kosti glave
+	{ const hb = L.bones.head, sc = 1 / L.root.scale.x; J.headTop = hb.localToWorld( new T.Vector3( 0, 0.2 * sc, 0 ) ).toArray().map( v => + v.toFixed( 4 ) ); J.nose = hb.localToWorld( new T.Vector3( 0, 0.08 * sc, 0.1 * sc ) ).toArray().map( v => + v.toFixed( 4 ) ); }
 	r.J = J;
 	const av = {};
 	for ( const [ n, b ] of Object.entries( L.bones ) ) {

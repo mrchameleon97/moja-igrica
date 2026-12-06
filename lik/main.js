@@ -145,8 +145,27 @@ root.updateMatrixWorld( true );
 			if ( ref.rest ) {
 
 				const order = []; bones.root.traverse( o => { if ( o.isBone ) order.push( o ); } );
-				const RF = {}, RM = {}, F0 = {}, M0 = {}, C = {};
+				const RF = {}, RM = {}, F0 = {}, M0 = {}, C = {}, PF = {}, PM = {};
+				const animated = new Set( Object.values( clips )[ 0 ].tracks.map( t => t.name.split( '.' )[ 0 ] ) );
+				// smjer uda: od zgloba do sljedećeg animiranog zgloba (bedro ima dvije kosti; druga je kod njega drukčije nagnuta)
+				const chordEnd = bn => { let c = bn; do { c = c.children.find( o => o.isBone ); } while ( c && ! animated.has( c.name ) ); return c; };
 				const Yv = new THREE.Vector3( 0, 1, 0 ), a = new THREE.Vector3(), b = new THREE.Vector3(), S = new THREE.Quaternion();
+				// položaj potomka u mirovanju (potomci još nisu obrađeni u petlji): od roditelja niz lanac
+				const wpos = ( e, P, W0, R, male ) => {
+
+					const ch = []; for ( let c = e; ! P[ c.name ]; c = c.parent ) ch.unshift( c );
+					const p = P[ ch[ 0 ].parent.name ].clone(), q = W0[ ch[ 0 ].parent.name ].clone();
+					for ( const c of ch ) {
+
+						const t = male ? c.position.clone() : new THREE.Vector3().fromArray( ref.restT[ c.name ] );
+						p.add( t.applyQuaternion( q ) );
+						q.multiply( male ? c.quaternion : ( ref.rest[ c.name ] ? new THREE.Quaternion().fromArray( ref.rest[ c.name ] ) : c.quaternion ) );
+
+					}
+
+					return p;
+
+				};
 				for ( const bn of order ) {
 
 					const n = bn.name, pn = bn.parent.isBone ? bn.parent.name : null;
@@ -154,12 +173,17 @@ root.updateMatrixWorld( true );
 					RM[ n ] = bn.quaternion.clone();
 					F0[ n ] = pn ? F0[ pn ].clone().multiply( RF[ n ] ) : RF[ n ].clone();
 					M0[ n ] = pn ? M0[ pn ].clone().multiply( RM[ n ] ) : RM[ n ].clone();
+					const tf = ref.restT?.[ n ] ? new THREE.Vector3().fromArray( ref.restT[ n ] ) : bn.position.clone();
+					PF[ n ] = pn ? tf.applyQuaternion( F0[ pn ] ).add( PF[ pn ] ) : new THREE.Vector3();
+					PM[ n ] = pn ? bn.position.clone().applyQuaternion( M0[ pn ] ).add( PM[ pn ] ) : new THREE.Vector3();
 					if ( n === 'root' ) C[ n ] = new THREE.Quaternion();
 					else if ( /^(lowerleg|foot|toe)/.test( n ) ) C[ n ] = null; // lokalno: koljeno i stopalo savijaju se kao kod nje, ali iz vlastitog oblika noge
 					else if ( /^(spine|neck|head|clavicle)/.test( n ) ) C[ n ] = F0[ n ].clone().invert().multiply( M0[ n ] );
 					else {
 
-						a.copy( Yv ).applyQuaternion( M0[ n ] ); b.copy( Yv ).applyQuaternion( F0[ n ] );
+						const e = ref.restT && chordEnd( bn );
+						if ( e ) { a.copy( wpos( e, PM, M0, RM, true ) ).sub( PM[ n ] ).normalize(); b.copy( wpos( e, PF, F0, RF, false ) ).sub( PF[ n ] ).normalize(); }
+						else { a.copy( Yv ).applyQuaternion( M0[ n ] ); b.copy( Yv ).applyQuaternion( F0[ n ] ); }
 						C[ n ] = F0[ n ].clone().invert().multiply( S.setFromUnitVectors( a, b ) ).multiply( M0[ n ] );
 
 					}

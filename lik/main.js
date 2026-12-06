@@ -1285,7 +1285,9 @@ function animate( dt ) {
 	if ( eyeMid.lengthSq() === 0 ) eyeMid.copy( _gL ); else eyeMid.lerp( _gL, 1 - Math.exp( - dt * 5 ) );
 	const g0 = ch.y;
 	bones.footL.getWorldPosition( _gL ); bones.footR.getWorldPosition( _gR );
-	const dL = island.groundAt( _gL.x, _gL.z ) - g0, dR = island.groundAt( _gR.x, _gR.z ) - g0;
+	// stopalo u zamahu gleda i tlo malo ispred sebe: na uzbrdici se digne na vrijeme (inače prsti vuku po padini)
+	const gAhead = ( g, f ) => { const a = 0.14 * ( 1 - f.w ) * Math.min( 1, ch.speed / 0.5 ); return Math.max( island.groundAt( g.x, g.z ), island.groundAt( g.x + Math.sin( ch.heading ) * a, g.z + Math.cos( ch.heading ) * a ) ); };
+	const dL = gAhead( _gL, feet.L ) - g0, dR = gAhead( _gR, feet.R ) - g0;
 	A.footY.L += ( THREE.MathUtils.clamp( dL, - 0.3, 0.3 ) - A.footY.L ) * ( 1 - Math.exp( - dt * 15 ) );
 	A.footY.R += ( THREE.MathUtils.clamp( dR, - 0.3, 0.3 ) - A.footY.R ) * ( 1 - Math.exp( - dt * 15 ) );
 	const drop = Math.min( 0, A.footY.L, A.footY.R ) - A.hipFix;
@@ -1331,6 +1333,8 @@ function animate( dt ) {
 
 			// zaključa se točno ondje gdje se stopalo sada vidi (i odmah nakon otpuštanja: bez skoka, a mjesto je dosežno)
 			_fb.copy( _fa ).addScaledVector( pv.o, pv.w );
+			// visina iz tla ispod stopala (ne iz zamaha, koji na uzbrdici gleda tlo ispred sebe)
+			_fb.y += THREE.MathUtils.clamp( island.groundAt( _fb.x, _fb.z ) - g0, - 0.3, 0.3 ) - A.footY[ s ];
 			f.pos.lerpVectors( _fb, f.pos, f.w );
 			if ( f.w < 0.05 ) f.yaw = yaw;
 			f.planted = true; pv.on = false;
@@ -1393,7 +1397,7 @@ function animate( dt ) {
 
 			// nagib terena: stopalo na tlu prati nagib ispod pete i prstiju (i bočno). Animacija je s ravnog poda, pa bi
 			// na uzbrdici prsti ušli u tlo i stopalo bi se diglo (peta u zraku), a na nizbrdici bi visjeli prsti
-			const wS = Math.max( f.w, pv.on ? pv.w : 0 );
+			const wS = f.w;
 			if ( wS > 0.01 ) {
 
 				// smjer stopala od gležnja prema prstima; točke tla ispod pete (iza gležnja) i ispod jastučića prstiju
@@ -1410,8 +1414,13 @@ function animate( dt ) {
 					const roll = THREE.MathUtils.clamp( Math.atan2( island.groundAt( _sm.x + _sb.x * 0.04, _sm.z + _sb.z * 0.04 ) - island.groundAt( _sm.x - _sb.x * 0.04, _sm.z - _sb.z * 0.04 ), 0.08 ), - 0.4, 0.4 );
 					_sq1.setFromAxisAngle( _sax.crossVectors( _sa, Y ).normalize(), pitch * wS );
 					_sq2.setFromAxisAngle( _sax.crossVectors( _sb, Y ).normalize(), roll * wS );
-					worldRotQ( fb, _sq1.multiply( _sq2 ) );
+					// okret oko točke ispod sredine tabana (ne oko gležnja), da se taban vodoravno ne pomakne
+					_sq1.multiply( _sq2 );
+					fb.getWorldPosition( _fa ); _sm.y = island.groundAt( _sm.x, _sm.z );
+					_sax.subVectors( _sm, _fa ); _sb.copy( _sax ).applyQuaternion( _sq1 ).sub( _sax );
+					worldRotQ( fb, _sq1 );
 					fb.updateMatrixWorld( true );
+					if ( _sb.x * _sb.x + _sb.z * _sb.z > 1e-8 ) { _fa.x -= _sb.x; _fa.z -= _sb.z; legIK( s, _fa ); }
 
 				}
 

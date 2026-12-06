@@ -2,8 +2,9 @@
 // node qa.js out.json [scenarij,...]
 const { chromium } = require( 'playwright' );
 const fs = require( 'fs' );
+const ROOT = require( 'path' ).resolve( __dirname, '../../..' ); // korijen repozitorija (datoteke se poslužuju izravno, bez poslužitelja)
 const [ , , out, only ] = process.argv;
-const URL = process.env.URL || 'http://localhost:8766/lik/?capture&webgl&no=aa,ao,bloom&hair=0';
+const URL = process.env.URL || 'http://lik.local/lik/?capture&webgl&no=aa,ao,bloom&hair=0';
 
 const SC = require( './scenarios.js' );
 const { setup } = require( './qa_setup.js' );
@@ -42,6 +43,14 @@ function frame( dt ) {
 		r[ 'cp' + s ] = nc ? [ cx / nc, cz / nc ] : null;
 		r[ 'low' + s ] = mi >= 0 ? [ P[ mi * 3 ], P[ mi * 3 + 1 ], P[ mi * 3 + 2 ] ] : null;
 		r[ 'lock' + s ] = L.feet[ s ].w;
+		{ // peta / prednji dio stopala: najniža točka iznad tla (zaključano stopalo treba imati oboje na tlu)
+			const fp = L.bones[ 'foot' + s ].getWorldPosition( new T.Vector3() ), tp = L.bones[ 'toe3-1' + s ].getWorldPosition( new T.Vector3() );
+			const ax = tp.sub( fp ).setY( 0 ).normalize(); let t0 = 9, t1 = - 9; const tt = [];
+			for ( const i of Q.S[ 'foot' + s ] ) { const t = ( P[ i * 3 ] - fp.x ) * ax.x + ( P[ i * 3 + 2 ] - fp.z ) * ax.z; tt.push( t ); t0 = Math.min( t0, t ); t1 = Math.max( t1, t ); }
+			let hh = 9, ht = 9, k = 0;
+			for ( const i of Q.S[ 'foot' + s ] ) { const t = ( tt[ k ++ ] - t0 ) / ( t1 - t0 ), d = P[ i * 3 + 1 ] - ground( P[ i * 3 ], P[ i * 3 + 2 ] ); if ( t < 0.25 ) hh = Math.min( hh, d ); else if ( t > 0.6 ) ht = Math.min( ht, d ); }
+			r[ 'hh' + s ] = hh; r[ 'ht' + s ] = ht;
+		}
 		{ const pv = L.feet[ s ].pv; if ( pv ) r[ 'pv' + s ] = [ pv.on ? 1 : 0, pv.kind, + pv.w.toFixed( 2 ), + pv.o.length().toFixed( 3 ), L.feet[ s ].planted ? 1 : 0 ]; }
 
 	}
@@ -82,11 +91,12 @@ function frame( dt ) {
 	for ( const name of names ) {
 
 		const p = await b.newPage( { viewport: { width: 200, height: 200 } } );
+		await p.route( 'http://lik.local/**', r => { const u = new globalThis.URL( r.request().url() ); let f = ROOT + decodeURIComponent( u.pathname ); if ( f.endsWith( '/' ) ) f += 'index.html'; if ( ! fs.existsSync( f ) ) return r.fulfill( { status: 404 } ); return r.fulfill( { path: f } ); } );
 		p.on( 'pageerror', e => console.log( 'pageerror', e.message ) );
 		await p.goto( URL );
 		await p.waitForFunction( () => document.getElementById( 'loading' ).classList.contains( 'hidden' ), null, { timeout: 400000 } );
 		await p.evaluate( `(${setup})()` );
-		await p.evaluate( `window.__frame=${frame}` );
+		await p.evaluate( `window.__frame=${frame};window.__dbgF=[]` );
 		const sc = SC[ name ], dt = 1 / 30, fr = [];
 		let ei = 0;
 		const t0 = Date.now();
@@ -94,7 +104,7 @@ function frame( dt ) {
 
 			let js = '';
 			while ( ei < sc.ev.length && sc.ev[ ei ][ 0 ] <= k * dt ) js += sc.ev[ ei ++ ][ 1 ] + ';';
-			fr.push( await p.evaluate( `(()=>{const L=window.__lik;${js};return window.__frame(${dt})})()` ) );
+			fr.push( await p.evaluate( `(()=>{const L=window.__lik;${js};const r=window.__frame(${dt});r.dbg=(window.__dbgF||[]).splice(0);return r})()` ) );
 
 		}
 

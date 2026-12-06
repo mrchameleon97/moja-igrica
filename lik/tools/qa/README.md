@@ -12,8 +12,16 @@ bez iscrtavanja (30 kadrova/s), a mreža tijela se svaki kadar skinira na proces
 - `lupa.js` – uvećani isječak dijela tijela u zadanom trenutku, kamera se sama namjesti na taj dio:
   `node lupa.js prefiks walk 2.7,2.8 'footL:side,handL:front'` (smjerovi: side, in, front, back, top, low)
 
-Pokreće se uz lokalni poslužitelj (`python3 -m http.server 8766` u korijenu repozitorija); drugi URL se zada
-varijablom `URL`. Treba Playwright (Chromium), numpy i matplotlib.
+- `scenarios.js` sadrži i nagib (~25–38 %): `uphill`, `downhill`, `slopestand` (bočno), `slopestand2` (licem uzbrdo)
+- `nagib.py` – zaključano stopalo: peta i prednji dio posebno (mm iznad tla); oboje mora biti na tlu
+  (6–8 mm je i na ravnom, zaobljeni rub pete): `python3 nagib.py ona.json on.json`
+- `noge.py` – usporedba likova: kut koljena, bedra i potkoljenice, položaj stopala prema kuku (u duljinama noge),
+  visina kukova, nagib trupa: `python3 noge.py run ona.json on.json` (s `?no=lock,sole` je čista animacija)
+- `kadrovi.js` – slike iz scenarija u zadanim trenucima, kamera prati lik pod zadanim kutom:
+  `node kadrovi.js on run 2,2.07,2.13 prefiks 90` (`HY`, `D` – visina i udaljenost kamere, npr. stopala izbliza)
+
+Lik se bira u URL-u (`URL='http://lik.local/lik/?capture&webgl&no=aa,ao,bloom&hair=0&lik=on'`). Datoteke se
+poslužuju izravno iz repozitorija (Playwright `route`), bez poslužitelja. Treba Playwright (Chromium), numpy i matplotlib.
 
 ## Rezultat zadnje dorade (prije → sada, najgori slučaj po scenariju)
 

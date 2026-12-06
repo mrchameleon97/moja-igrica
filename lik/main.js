@@ -19,12 +19,12 @@ const params = new URLSearchParams( location.search );
 // izbor lika (izbornik ga pamti, ?lik=on|ona ima prednost)
 const LIKOVI = {
 	ona: { glb: 'assets/ona.glb', h: 1.72, suit: 'bikini', hairCol: { root: [ 0.34, 0.2, 0.08 ], mid: [ 0.5, 0.33, 0.14 ], tip: [ 0.66, 0.48, 0.25 ] }, cardCol: [ 0.5, 0.37, 0.2 ], brow: [ 0.36, 0.25, 0.15 ] },
-	on: { glb: 'assets/on.glb', h: 1.83, suit: 'trunks', legSpread: 0.058, armSpread: 0.09, heelOff: - 0.004, swingClear: 0.016, minFeet: 0.16, hairCol: { root: [ 0.016, 0.0095, 0.006 ], mid: [ 0.028, 0.017, 0.01 ], tip: [ 0.042, 0.026, 0.015 ], spec: 0.07 }, cardCol: [ 0.03, 0.019, 0.012 ], brow: [ 0.05, 0.032, 0.02 ] },
+	on: { glb: 'assets/on.glb', h: 1.83, suit: 'trunks', armSpread: 0.09, heelOff: - 0.004, swingClear: 0.016, minFeet: 0.16, hairCol: { root: [ 0.016, 0.0095, 0.006 ], mid: [ 0.028, 0.017, 0.01 ], tip: [ 0.042, 0.026, 0.015 ], spec: 0.07 }, cardCol: [ 0.03, 0.019, 0.012 ], brow: [ 0.05, 0.032, 0.02 ] },
 };
 const LIK_ID = LIKOVI[ params.get( 'lik' ) ] ? params.get( 'lik' ) : LIKOVI[ safeGet( 'lik' ) ] ? safeGet( 'lik' ) : 'ona';
 const LIK = LIKOVI[ LIK_ID ];
 if ( params.has( 'spread' ) ) LIK.legSpread = + params.get( 'spread' ); // za provjere
-for ( const k of [ 'heelOff', 'omaxToe' ] ) if ( params.has( k ) ) LIK[ k ] = + params.get( k ); // za provjere
+for ( const k of [ 'heelOff', 'omaxToe', 'minFeet' ] ) if ( params.has( k ) ) LIK[ k ] = + params.get( k ); // za provjere
 if ( params.has( 'lag' ) ) { const [ w, r ] = params.get( 'lag' ).split( ',' ).map( Number ); LIK.strideLag = { walk: w, run: r }; }
 function safeGet( k ) { try { return localStorage.getItem( k ); } catch ( e ) { return null; } }
 const CAPTURE = params.has( 'capture' );
@@ -147,7 +147,7 @@ root.updateMatrixWorld( true );
 			if ( ref.rest ) {
 
 				const order = []; bones.root.traverse( o => { if ( o.isBone ) order.push( o ); } );
-				const RF = {}, RM = {}, F0 = {}, M0 = {}, C = {}, PF = {}, PM = {};
+				const RF = {}, RM = {}, F0 = {}, M0 = {}, C = {}, PF = {}, PM = {}, G = {}, X = {}, E = {};
 				const animated = new Set( Object.values( clips )[ 0 ].tracks.map( t => t.name.split( '.' )[ 0 ] ) );
 				// smjer uda: od zgloba do sljedećeg animiranog zgloba (bedro ima dvije kosti; druga je kod njega drukčije nagnuta)
 				const chordEnd = bn => { let c = bn; do { c = c.children.find( o => o.isBone ); } while ( c && ! animated.has( c.name ) ); return c; };
@@ -179,7 +179,22 @@ root.updateMatrixWorld( true );
 					PF[ n ] = pn ? tf.applyQuaternion( F0[ pn ] ).add( PF[ pn ] ) : new THREE.Vector3();
 					PM[ n ] = pn ? bn.position.clone().applyQuaternion( M0[ pn ] ).add( PM[ pn ] ) : new THREE.Vector3();
 					if ( n === 'root' ) C[ n ] = new THREE.Quaternion();
-					else if ( /^(lowerleg|foot|toe)/.test( n ) ) C[ n ] = null; // lokalno: koljeno i stopalo savijaju se kao kod nje, ali iz vlastitog oblika noge
+					else if ( /^(lowerleg|foot|toe)/.test( n ) ) {
+
+						C[ n ] = null; // lokalno: koljeno i stopalo savijaju se kao kod nje, ali iz vlastitog oblika noge
+						// potkoljenica: muška u mirovanju stoji ~7° prema van u odnosu na bedro, pa bi stopala stajala
+						// dvostruko šire od kukova. Stalni zakret X (u kosti) poravna joj smjer s njezinim u mirovanju
+						const e = /^lowerleg01/.test( n ) && ref.restT && chordEnd( bn );
+						if ( e ) {
+
+							const g = G[ pn ].clone().multiply( RM[ n ] ), gi = g.clone().invert();
+							a.copy( wpos( e, PM, M0, RM, true ) ).sub( PM[ n ] ).applyQuaternion( M0[ n ].clone().invert() ).applyQuaternion( g ).normalize();
+							b.copy( wpos( e, PF, F0, RF, false ) ).sub( PF[ n ] ).normalize();
+							X[ n ] = gi.multiply( S.setFromUnitVectors( a, b ) ).multiply( g );
+
+						}
+
+					}
 					else if ( /^(spine|neck|head|clavicle)/.test( n ) ) C[ n ] = F0[ n ].clone().invert().multiply( M0[ n ] );
 					else {
 
@@ -190,9 +205,15 @@ root.updateMatrixWorld( true );
 
 					}
 
+					G[ n ] = C[ n ] && animated.has( n ) ? F0[ n ].clone().multiply( C[ n ] ) : ( pn ? G[ pn ].clone() : new THREE.Quaternion() ).multiply( RM[ n ] );
+					if ( X[ n ] ) G[ n ].multiply( X[ n ] );
+					// dodatni zakret koji kost nasljeđuje od X pretka (u vlastitom okviru); neanimirane kosti ga samo prenose
+					if ( ! animated.has( n ) && pn && E[ pn ] ) E[ n ] = RM[ n ].clone().invert().multiply( E[ pn ] ).multiply( RM[ n ] );
+					else if ( X[ n ] ) E[ n ] = X[ n ];
+
 				}
 
-				const Wf = {}, Wm = {}, ql = new THREE.Quaternion(), qi = new THREE.Quaternion();
+				const Wf = {}, Wm = {}, ql = new THREE.Quaternion(), qi = new THREE.Quaternion(), _xi = new THREE.Quaternion();
 				for ( const c of Object.values( clips ) ) {
 
 					const T = {};
@@ -214,7 +235,10 @@ root.updateMatrixWorld( true );
 
 								} else {
 
-									qi.copy( RF[ n ] ).invert().premultiply( RM[ n ] ).multiply( ql ).normalize().toArray( v, i * 4 ); // RM·RF⁻¹·q
+									qi.copy( RF[ n ] ).invert().premultiply( RM[ n ] ).multiply( ql ); // RM·RF⁻¹·q
+									if ( E[ pn ] ) qi.premultiply( _xi.copy( E[ pn ] ).invert() ); // dijete zadrži dosadašnji svjetski zakret
+									if ( X[ n ] ) qi.multiply( X[ n ] );
+									qi.normalize().toArray( v, i * 4 );
 									Wm[ n ] = ( Wm[ n ] || new THREE.Quaternion() ).copy( Wm[ pn ] ).multiply( qi );
 
 								}
@@ -1249,7 +1273,7 @@ function animate( dt ) {
 	A.lean += ( THREE.MathUtils.clamp( - ch.turn * ch.speed * 0.045, - 0.2, 0.2 ) - A.lean ) * ( 1 - Math.exp( - dt * 6 ) );
 	worldRot( 'root', Zh, A.lean );
 	worldRot( 'spine03', Zh, - A.lean * 0.4 );
-	// širi stav (muški lik: deblja bedra i listovi, a glumica hoda gotovo po crti)
+	// širi stav (po želji; muški lik ga ne treba otkad potkoljenica preuzima njezin smjer – stopala su ispod kukova)
 	if ( LIK.legSpread ) {
 
 		// širi stav i korak (bedra su preuzela njezin kut prema unutra; muškarac hoda s razmaknutim stopalima)

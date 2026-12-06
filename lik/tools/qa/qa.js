@@ -70,6 +70,28 @@ function frame( dt ) {
 	// vrh glave i nos (smjer glave): točke u prostoru kosti glave
 	{ const hb = L.bones.head, sc = 1 / L.root.scale.x; J.headTop = hb.localToWorld( new T.Vector3( 0, 0.2 * sc, 0 ) ).toArray().map( v => + v.toFixed( 4 ) ); J.nose = hb.localToWorld( new T.Vector3( 0, 0.08 * sc, 0.1 * sc ) ).toArray().map( v => + v.toFixed( 4 ) ); }
 	r.J = J;
+	// presjek tijela po sredini (PROFIL=1): za svaki cm visine iznad tla najprednja i najstražnja točka trupa i glave
+	// (po normali: površina okrenuta naprijed / natrag) unutar ±4 cm od sredine tijela (linija leđa, prsa, trbuha, stražnjice, potiljka i lica), u smjeru lika
+	if ( window.__PROF ) {
+
+		const h = L.ch.heading, fx = Math.sin( h ), fz = Math.cos( h ), lx = Math.cos( h ), lz = - Math.sin( h );
+		const c = L.bones.root.getWorldPosition( new T.Vector3() ), g0 = ground( L.ch.pos.x, L.ch.pos.z );
+		const cl = c.x * lx + c.z * lz, cf = c.x * fx + c.z * fz, fr = new Array( 200 ).fill( null ), bk = new Array( 200 ).fill( null );
+		for ( const grp of [ 'torso', 'head' ] ) for ( const i of Q.S[ grp ] ) {
+
+			const x = P[ i * 3 ], z = P[ i * 3 + 2 ];
+			if ( Math.abs( x * lx + z * lz - cl ) > 0.04 ) continue;
+			const k = Math.floor( ( P[ i * 3 + 1 ] - g0 ) * 100 ); if ( k < 0 || k >= 200 ) continue;
+			const f = x * fx + z * fz - cf, nf = Q.Nn[ i * 3 ] * fx + Q.Nn[ i * 3 + 2 ] * fz; // površina gleda naprijed ili natrag
+			if ( nf > 0.3 && ( fr[ k ] === null || f > fr[ k ] ) ) fr[ k ] = + f.toFixed( 4 );
+			if ( nf < - 0.3 && ( bk[ k ] === null || f < bk[ k ] ) ) bk[ k ] = + f.toFixed( 4 );
+
+		}
+
+		r.prof = [ fr, bk ];
+
+	}
+
 	const av = {};
 	for ( const [ n, b ] of Object.entries( L.bones ) ) {
 
@@ -98,7 +120,7 @@ function frame( dt ) {
 		await p.goto( URL );
 		await p.waitForFunction( () => document.getElementById( 'loading' ).classList.contains( 'hidden' ), null, { timeout: 400000 } );
 		await p.evaluate( `(${setup})()` );
-		await p.evaluate( `window.__frame=${frame};window.__dbgF=[]` );
+		await p.evaluate( `window.__frame=${frame};window.__dbgF=[];window.__PROF=${ !! process.env.PROFIL }` );
 		const sc = SC[ name ], dt = 1 / 30, fr = [];
 		let ei = 0;
 		const t0 = Date.now();

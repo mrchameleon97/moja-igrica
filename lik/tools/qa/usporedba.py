@@ -70,7 +70,10 @@ def angles(L):
         a['šaka od bedra ' + s + ' (cm/visina)'] = (sg * (wr[0] - L['upperleg01' + s][0])) * 100
         hp, kn, an = L['upperleg01' + s], L['lowerleg01' + s], L['foot' + s]
         th, sn = kn - hp, an - kn
-        a['koljeno prema unutra ' + s] = deg(np.arctan2(-sg * th[0], -th[1]) - np.arctan2(-sg * sn[0], -sn[1]))
+        # koljeno od crte kuk–gležanj prema unutra (bočno, % visine); kut u čeonoj ravnini se pri savijenom koljenu
+        # (potkoljenica vodoravno unatrag) preokreće preko ±180°, a ovaj pomak ne
+        ha = an - hp; tt = np.clip((kn - hp) @ ha / max(ha @ ha, 1e-9), 0, 1)
+        a['koljeno prema unutra ' + s + ' (cm/visina)'] = -sg * (kn[0] - (hp[0] + tt * ha[0])) * 100
         a['bedro naprijed ' + s] = deg(np.arctan2(th[2], -th[1]))
         a['koljeno savijeno ' + s] = deg(np.arccos(np.clip(up(th) @ up(sn), -1, 1)))
     a['razmak stopala (cm/visina)'] = abs(L['footL'][0] - L['footR'][0]) * 100

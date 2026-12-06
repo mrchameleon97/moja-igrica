@@ -17,6 +17,12 @@ bez iscrtavanja (30 kadrova/s), a mreža tijela se svaki kadar skinira na proces
   (6–8 mm je i na ravnom, zaobljeni rub pete): `python3 nagib.py ona.json on.json`
 - `noge.py` – usporedba likova: kut koljena, bedra i potkoljenice, položaj stopala prema kuku (u duljinama noge),
   visina kukova, nagib trupa: `python3 noge.py run ona.json on.json` (s `?no=lock,sole` je čista animacija)
+- `usporedba.py` – drugi lik preko prvoga: kostur sprijeda i iz profila (oba svedena na istu visinu, u istoj fazi koraka),
+  putanje tjemena, šake, koljena i gležnja te tablica kutova držanja (`<<<` = veća razlika):
+  `python3 usporedba.py ona.json on.json mapa [scenarij]`
+- `profil.py` – presjek tijela po sredini na skiniranoj mreži (linija leđa, prsa, trbuh, glava), bez oslanjanja na zglobove
+  kralježnice koji kod dva modela ne leže na istom mjestu u tijelu: `PROFIL=1 URL=... node qa.js on.json idle,walk`,
+  pa `python3 profil.py slika.png ona.json:ona on.json:on`
 - `kadrovi.js` – slike iz scenarija u zadanim trenucima, kamera prati lik pod zadanim kutom:
   `node kadrovi.js on run 2,2.07,2.13 prefiks 90` (`HY`, `D` – visina i udaljenost kamere, npr. stopala izbliza)
 
@@ -58,3 +64,10 @@ cijelim putem). Skripte se pokreću iz mape u kojoj su izvezene datoteke.
 `pukotine.py` provjeri da se mreža u pozi nigdje ne rastvara: kopije vrha na šavu UV-a moraju ostati na istom
 mjestu, a spojena mreža ne smije imati rubnih bridova. Tako je nađena pukotina u preponama (zaglađivanje ispod
 kupaćeg pomicalo je kopije na šavu svaku prema svojim susjedima, razmak do 7 cm); sada 0 mm i 0 rubova.
+
+## Muški lik: stav nogu (usporedni kostur)
+
+Kostur muškog lika preko ženskog pokazao je da mu stopala u stajanju stoje na 23 % visine (kod nje 12 %), u obliku slova A:
+potkoljenica se prenosila lokalnom razlikom od mirovanja, a njegova u mirovanju stoji ~7° prema van u odnosu na bedro.
+Sada se potkoljenici u mirovanju poravna smjer s njezinim (stalni zakret, stopalo zadrži svoj), a umjetno širenje
+stava je uklonjeno: stopala 13,5 % visine (kukovi su mu i razmjerno nešto širi), koljena prate njezina u svim scenarijima.

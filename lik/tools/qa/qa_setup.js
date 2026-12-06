@@ -31,6 +31,7 @@ module.exports.setup = function setup() {
 		thighL: pick( [ 'thighL' ], 1 ), thighR: pick( [ 'thighR' ], 1 ),
 		torso: pick( [ 'torso', 'breastL', 'breastR' ], 1 ),
 		shinL: pick( [ 'shinL' ], 1 ), shinR: pick( [ 'shinR' ], 1 ),
+		head: pick( [ 'head' ], 1 ),
 	};
 	const all = new Set(); for ( const a of Object.values( S ) ) for ( const i of a ) all.add( i );
 	const idx = Int32Array.from( all );
@@ -100,6 +101,6 @@ module.exports.setup = function setup() {
 	const KB = [ 'root', 'spine05', 'spine03', 'spine01', 'neck01', 'head', 'clavicleL', 'upperarm01L', 'lowerarm01L', 'wristL', 'finger3-1L', 'clavicleR', 'upperarm01R', 'lowerarm01R', 'wristR', 'finger3-1R',
 		'upperleg01L', 'lowerleg01L', 'footL', 'toe3-1L', 'upperleg01R', 'lowerleg01R', 'footR', 'toe3-1R' ];
 	const qPrev = {};
-	window.__qa = { S, P, skin, pen, KB, qPrev };
+	window.__qa = { S, P, Nn, skin, pen, KB, qPrev };
 
 };

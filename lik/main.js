@@ -24,6 +24,8 @@ const LIKOVI = {
 const LIK_ID = LIKOVI[ params.get( 'lik' ) ] ? params.get( 'lik' ) : LIKOVI[ safeGet( 'lik' ) ] ? safeGet( 'lik' ) : 'ona';
 const LIK = LIKOVI[ LIK_ID ];
 if ( params.has( 'spread' ) ) LIK.legSpread = + params.get( 'spread' ); // za provjere
+for ( const k of [ 'heelOff', 'omaxToe' ] ) if ( params.has( k ) ) LIK[ k ] = + params.get( k ); // za provjere
+if ( params.has( 'lag' ) ) { const [ w, r ] = params.get( 'lag' ).split( ',' ).map( Number ); LIK.strideLag = { walk: w, run: r }; }
 function safeGet( k ) { try { return localStorage.getItem( k ); } catch ( e ) { return null; } }
 const CAPTURE = params.has( 'capture' );
 const SKIN_BUMP = params.has( 'bump' ) ? + params.get( 'bump' ) : 0.35;
@@ -298,7 +300,7 @@ root.updateMatrixWorld( true );
 				}
 
 				dz.sort( ( a, b ) => a - b );
-				if ( dz.length > 4 ) c.userData = { ...c.userData, speed: c.userData.speed / k * dz[ dz.length >> 1 ] / STANCE[ n ] };
+				if ( dz.length > 4 ) c.userData = { ...c.userData, speed: c.userData.speed / k * dz[ dz.length >> 1 ] / STANCE[ n ] * ( LIK.strideLag?.[ n ] ?? 1 ) };
 
 			}
 
@@ -1021,6 +1023,7 @@ const SOLE = {};
 }
 
 const _sv = new THREE.Vector3();
+const _sa = new THREE.Vector3(), _sb = new THREE.Vector3(), _sm = new THREE.Vector3(), _sax = new THREE.Vector3(), _sq1 = new THREE.Quaternion(), _sq2 = new THREE.Quaternion();
 function soleLow( s, which, out ) { // kao soleMin, uz položaj te točke u svijetu; vraća [visina, indeks vrha]
 
 	const body = meshes.Human;
@@ -1315,7 +1318,7 @@ function animate( dt ) {
 			const m = pivotPos( s, pv, _pT ), hk = pv.kind === 'toe' ? hT : hH;
 			pv.o.set( pv.p.x - m.x, 0, pv.p.z - m.z );
 			// predaleko od animacije: točka se polako povuče za njom (umjesto naglog otpuštanja)
-			const omax = pv.kind === 'toe' ? 0.1 : 0.04; // peta manje (pri doskoku u okretu bi inače stala na putanju druge noge)
+			const omax = pv.kind === 'toe' ? LIK.omaxToe ?? 0.1 : 0.04; // peta manje (pri doskoku u okretu bi inače stala na putanju druge noge)
 			if ( pv.o.length() > omax ) pv.o.setLength( omax );
 			// noga ne dosegne (ispružena pri odrazu): točka se pomakne točno toliko koliko treba
 			for ( let it = 0; it < 6 && hip.distanceTo( _fb.copy( _fa ).add( pv.o ) ) > LEGLEN - 0.002; it ++ ) pv.o.multiplyScalar( 0.8 );
@@ -1387,6 +1390,32 @@ function animate( dt ) {
 		}
 
 		if ( ! SOLE_OFF ) {
+
+			// nagib terena: stopalo na tlu prati nagib ispod pete i prstiju (i bočno). Animacija je s ravnog poda, pa bi
+			// na uzbrdici prsti ušli u tlo i stopalo bi se diglo (peta u zraku), a na nizbrdici bi visjeli prsti
+			const wS = Math.max( f.w, pv.on ? pv.w : 0 );
+			if ( wS > 0.01 ) {
+
+				// smjer stopala od gležnja prema prstima; točke tla ispod pete (iza gležnja) i ispod jastučića prstiju
+				fb.getWorldPosition( _pH ); bones[ 'toe3-1' + s ].getWorldPosition( _pT );
+				_sa.subVectors( _pT, _pH ).setY( 0 );
+				const len = _sa.length();
+				if ( len > 0.05 ) {
+
+					_sa.divideScalar( len );
+					_pH.addScaledVector( _sa, - 0.05 ); _pT.addScaledVector( _sa, 0.01 );
+					const span = len + 0.06;
+					const pitch = THREE.MathUtils.clamp( Math.atan2( island.groundAt( _pT.x, _pT.z ) - island.groundAt( _pH.x, _pH.z ), span ), - 0.6, 0.6 );
+					_sb.set( _sa.z, 0, - _sa.x ); _sm.addVectors( _pH, _pT ).multiplyScalar( 0.5 );
+					const roll = THREE.MathUtils.clamp( Math.atan2( island.groundAt( _sm.x + _sb.x * 0.04, _sm.z + _sb.z * 0.04 ) - island.groundAt( _sm.x - _sb.x * 0.04, _sm.z - _sb.z * 0.04 ), 0.08 ), - 0.4, 0.4 );
+					_sq1.setFromAxisAngle( _sax.crossVectors( _sa, Y ).normalize(), pitch * wS );
+					_sq2.setFromAxisAngle( _sax.crossVectors( _sb, Y ).normalize(), roll * wS );
+					worldRotQ( fb, _sq1.multiply( _sq2 ) );
+					fb.updateMatrixWorld( true );
+
+				}
+
+			}
 
 			// stopalo (peta i jastučići): ništa ispod tla; zaključano stopalo dotiče tlo (ne lebdi)
 			const so = SOLE[ s ];

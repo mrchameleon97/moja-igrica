@@ -19,7 +19,7 @@ const params = new URLSearchParams( location.search );
 // izbor lika (izbornik ga pamti, ?lik=on|ona ima prednost)
 const LIKOVI = {
 	ona: { glb: 'assets/ona.glb', h: 1.72, suit: 'bikini', hairCol: { root: [ 0.34, 0.2, 0.08 ], mid: [ 0.5, 0.33, 0.14 ], tip: [ 0.66, 0.48, 0.25 ] }, cardCol: [ 0.5, 0.37, 0.2 ], brow: [ 0.36, 0.25, 0.15 ] },
-	on: { glb: 'assets/on.glb', h: 1.83, suit: 'trunks', legSpread: 0.058, armSpread: 0.09, swingClear: 0.016, minFeet: 0.16, hairCol: { root: [ 0.016, 0.0095, 0.006 ], mid: [ 0.028, 0.017, 0.01 ], tip: [ 0.042, 0.026, 0.015 ], spec: 0.07 }, cardCol: [ 0.03, 0.019, 0.012 ], brow: [ 0.05, 0.032, 0.02 ] },
+	on: { glb: 'assets/on.glb', h: 1.83, suit: 'trunks', legSpread: 0.058, armSpread: 0.09, heelOff: - 0.004, swingClear: 0.016, minFeet: 0.16, hairCol: { root: [ 0.016, 0.0095, 0.006 ], mid: [ 0.028, 0.017, 0.01 ], tip: [ 0.042, 0.026, 0.015 ], spec: 0.07 }, cardCol: [ 0.03, 0.019, 0.012 ], brow: [ 0.05, 0.032, 0.02 ] },
 };
 const LIK_ID = LIKOVI[ params.get( 'lik' ) ] ? params.get( 'lik' ) : LIKOVI[ safeGet( 'lik' ) ] ? safeGet( 'lik' ) : 'ona';
 const LIK = LIKOVI[ LIK_ID ];
@@ -1325,8 +1325,11 @@ function animate( dt ) {
 		// u jednokratnom pokretu (stoji na mjestu) noga koja je tek malo prekratka ne otpušta stopalo, nego se spuste kukovi
 		const over = hip.distanceTo( f.pos ) - ( LEGLEN - 0.002 ), still = down && ( ( emote.name && emote.w > 0.3 ) || ( ch.speed < 0.05 && Math.abs( ch.turn ) < 0.2 ) );
 		const reach = over > ( still ? 0.012 : 0 );
+		// odraz: peta se već diže (u animaciji), a gležanj je još nisko (dulje stopalo, niži kukovi) – stopalo se pusti
+		// i dalje se kotrlja preko prstiju, inače bi se okretalo oko zaključanog gležnja i prsti bi klizali unatrag
+		const heelOff = LIK.heelOff !== undefined && f.planted && ! still && hH - hT > LIK.heelOff && v > 0.15; // na ravnom stopalu je peta ~1 cm niže od prstiju
 		if ( still && f.planted && over > 0 && ! reach ) hipNeed = Math.max( hipNeed, over );
-		if ( f.planted && ( ! down || reach ) ) {
+		if ( f.planted && ( ! down || reach || heelOff ) ) {
 
 			f.planted = false; pv.w = 0;
 			// odraz: prednji dio stopala još na tlu – od sada miruje on (ondje gdje je bio dok je stopalo bilo zaključano)
@@ -1341,9 +1344,10 @@ function animate( dt ) {
 		f.w += ( ( f.planted ? 1 : 0 ) - f.w ) * ( 1 - Math.exp( - dt * ( f.planted ? 30 : 16 ) ) );
 		if ( LOCK_OFF ) f.w = 0;
 		// zamah: stopalo koje se brzo giba naprijed ne smije strugati po tlu (muški model: dulje stopalo, niži zamah)
-		if ( LIK.swingClear && ! f.planted && ! pv.on ) {
+		if ( LIK.swingClear && ! f.planted ) {
 
-			const sw = THREE.MathUtils.smoothstep( v, 0.5, 1.2 ) * ( 1 - f.w ) * ( 1 - pv.w );
+			// i na kraju odraza preko prstiju: kad noga već brzo ide naprijed, prsti se odlijepe (inače vuku po tlu)
+			const sw = THREE.MathUtils.smoothstep( v, 0.5, 1.2 ) * ( 1 - f.w ) * ( pv.on ? THREE.MathUtils.smoothstep( v, 1.5, 2.1 ) : 1 - pv.w );
 			if ( hLow < LIK.swingClear ) _fa.y += ( LIK.swingClear - hLow ) * sw;
 
 		}

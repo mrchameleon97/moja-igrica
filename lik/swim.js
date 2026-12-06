@@ -6,7 +6,7 @@ import { attribute, abs, atan, float, max, min, smoothstep, fwidth, mix } from '
 // koordinate kroja: položaj svakog vrha u mirovanju (m, u prostoru lika) i koliko ga pomiču kosti ruku. Na ramenima
 // (iznad ~1,25 m) kroj slijedi kožu iz poze stajanja (idleClip): kosti ključne kosti i ramena pri spuštenim rukama
 // pomaknu kožu bočno, pa bi ravna naramenica iz mirovanja u stajanju bila izlomljena.
-export function prepareSwimsuit( body, root, idleClip ) {
+export function prepareSwimsuit( body, root, idleClip, kind = 'bikini' ) {
 
 	const g = body.geometry, pa = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
 	const names = body.skeleton.bones.map( b => b.name );
@@ -63,7 +63,8 @@ export function prepareSwimsuit( body, root, idleClip ) {
 	g.setAttribute( 'armW', new THREE.BufferAttribute( A, 1 ) );
 	// nagib polja ruba po površini (po vrhu, iz susjeda): d / nagib ≈ prava udaljenost do ruba za jednako širok obrub
 	const D = new Float32Array( n );
-	for ( let i = 0; i < n; i ++ ) D[ i ] = suitField( C[ i * 3 ], C[ i * 3 + 1 ], C[ i * 3 + 2 ], A[ i ] );
+	const field = kind === 'trunks' ? trunksField : suitField;
+	for ( let i = 0; i < n; i ++ ) D[ i ] = field( C[ i * 3 ], C[ i * 3 + 1 ], C[ i * 3 + 2 ], A[ i ] );
 	const G = new Float32Array( n ).fill( 0.35 ), idx = g.index;
 	for ( let t = 0; t < idx.count; t += 3 ) {
 
@@ -81,13 +82,13 @@ export function prepareSwimsuit( body, root, idleClip ) {
 	}
 
 	g.setAttribute( 'suitG', new THREE.BufferAttribute( G, 1 ) );
-	smoothUnderSuit( g, R );
+	smoothUnderSuit( g, R, kind );
 
 }
 
-// podstava kupaćeg: vrh grudi se zamijeni plohom sfere prilagođene okolini, prepone se zagladi
+// podstava kupaćeg: vrh grudi se zamijeni plohom sfere prilagođene okolini (samo bikini), prepone se zagladi
 // (Laplace), pa se normale ponovno izračunaju.
-function smoothUnderSuit( g, R ) {
+function smoothUnderSuit( g, R, kind ) {
 
 	const pa = g.attributes.position, na = g.attributes.normal, idx = g.index, n = pa.count;
 	const S = ( e0, e1, v ) => THREE.MathUtils.smoothstep( v, Math.min( e0, e1 ), Math.max( e0, e1 ) ) * ( e0 > e1 ? - 1 : 1 ) + ( e0 > e1 ? 1 : 0 );
@@ -110,7 +111,7 @@ function smoothUnderSuit( g, R ) {
 	for ( let i = 0; i < n; i ++ ) { P[ i * 3 ] = pa.getX( i ); P[ i * 3 + 1 ] = pa.getY( i ); P[ i * 3 + 2 ] = pa.getZ( i ); }
 	const dist = ( i, c ) => Math.hypot( R[ i * 3 ] - c[ 0 ], R[ i * 3 + 1 ] - c[ 1 ], R[ i * 3 + 2 ] - c[ 2 ] );
 	// grudi: sfera kroz prsten 2,2–4,5 cm oko vrha
-	for ( const s of [ 1, - 1 ] ) {
+	for ( const s of kind === 'bikini' ? [ 1, - 1 ] : [] ) {
 
 		let best = - 1, bz = - 9;
 		for ( let i = 0; i < n; i ++ ) { const x = R[ i * 3 ] * s, y = R[ i * 3 + 1 ], z = R[ i * 3 + 2 ]; if ( x > 0.05 && x < 0.15 && y > 1.12 && y < 1.32 && z > bz ) { bz = z; best = i; } }
@@ -131,11 +132,13 @@ function smoothUnderSuit( g, R ) {
 
 	}
 
-	// prepone (samo prednja strana)
+	// prepone (samo prednja strana): oko najniže točke sredine tijela između nogu
+	let cr = 9;
+	for ( let i = 0; i < n; i ++ ) if ( Math.abs( R[ i * 3 ] ) < 0.006 && R[ i * 3 + 1 ] > 0.6 && R[ i * 3 + 1 ] < 1.2 && R[ i * 3 + 1 ] < cr ) cr = R[ i * 3 + 1 ];
 	const w = new Float32Array( n ), act = [];
 	for ( let i = 0; i < n; i ++ ) {
 
-		w[ i ] = S( 0.09, 0.04, dist( i, [ 0, 0.845, 0.05 ] ) ) * S( - 0.01, 0.025, R[ i * 3 + 2 ] );
+		w[ i ] = S( 0.09, 0.04, dist( i, [ 0, cr + 0.023, 0.05 ] ) ) * S( - 0.01, 0.025, R[ i * 3 + 2 ] );
 		if ( w[ i ] > 0 ) { if ( rep[ i ] === i ) act.push( i ); touched[ i ] = 1; }
 
 	}
@@ -226,8 +229,41 @@ function suitField( px, y, z, arm ) {
 
 }
 
+// muške kupaće hlačice (kratke, uz tijelo): struk na kukovima, sprijeda malo niže; nogavica do gornje trećine
+// bedra, prema van malo viša; bočna pruga. Mjere su za muški model (međunožje ~0,91 m).
+function trunksField( px, y, z, arm ) {
+
+	const x = Math.abs( px ), front = ss( - 0.02, 0.03, z - 0.02 );
+	const waist = lerp( 1.06, 1.045, front ) + 0.008 * ss( 0.08, 0.15, x );
+	const hem = 0.80 + 0.022 * ss( 0.09, 0.18, x );
+	return Math.min( Math.min( waist - y, y - hem ), ( 0.8 - arm ) * 0.04 );
+
+}
+
+function trunksNodes() {
+
+	const p = attribute( 'restP', 'vec3' ), arm = attribute( 'armW', 'float' );
+	const x = abs( p.x ), y = p.y, z = p.z;
+	const front = smoothstep( - 0.02, 0.03, z.sub( 0.02 ) );
+	const waist = mix( float( 1.06 ), float( 1.045 ), front ).add( smoothstep( 0.08, 0.15, x ).mul( 0.008 ) );
+	const hem = float( 0.80 ).add( smoothstep( 0.09, 0.18, x ).mul( 0.022 ) );
+	const d = min( min( waist.sub( y ), y.sub( hem ) ), float( 0.8 ).sub( arm ).mul( 0.04 ) );
+	const dist = d.div( attribute( 'suitG', 'float' ) );
+	const aa = fwidth( dist ).mul( 0.8 ).add( 0.0002 );
+	const mask = smoothstep( aa.negate(), aa, dist );
+	// obrub: tanak uz nogavicu, širi pojas u struku; bočna pruga (1,2 cm) na vanjskoj strani bedra i boka
+	const band = smoothstep( aa.negate(), aa, float( 0.004 ).sub( dist ) ).max( smoothstep( 0.0215, 0.0205, waist.sub( y ) ).mul( smoothstep( 0.0175, 0.0185, waist.sub( y ) ) ) );
+	const sz = abs( z.sub( 0.012 ) ), saa = fwidth( sz ).add( 0.0002 );
+	const stripe = smoothstep( saa.negate(), saa, float( 0.006 ).sub( sz ) ).mul( smoothstep( 0.1, 0.12, x ) );
+	const trim = mask.mul( band.max( stripe ) );
+	return { mask, trim };
+
+}
+
 // TSL: { mask (0..1, kupaći), trim (bijeli obrub uz rub) }
-export function swimsuitNodes() {
+export function swimsuitNodes( kind = 'bikini' ) {
+
+	if ( kind === 'trunks' ) return trunksNodes();
 
 	const p = attribute( 'restP', 'vec3' ), arm = attribute( 'armW', 'float' );
 	const x = abs( p.x ), y = p.y, z = p.z;

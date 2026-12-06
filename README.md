@@ -8,8 +8,9 @@ kraj ognjišta, sunce zađe, upali se vatra i izađu zvijezde. Napredak se sprem
 Prijašnja igra, **Krila sumraka** (letenje jedrilicom), nalazi se u mapi [`krila/`](krila/).
 
 **Lik na otoku** ([`lik/`](lik/)) je pokušaj fotorealističnog animiranog lika u stvarnom vremenu:
-plavokosa djevojka (21 g., u sportskom dvodijelnom kupaćem, bosa) napravljena u headless Blenderu s MPFB-om (MakeHuman, CC0), s
-52 ARKit izraza lica i kosturom od 163 kosti, na malom otoku (~50 m): teren s fotoskeniranim
+dva lika po izboru – plavokosa djevojka (21 g., u sportskom dvodijelnom kupaćem) i atletski muškarac
+(28 g., ~1,83 m, kratka smeđa kosa, u kratkim kupaćim hlačicama), oba bosa, napravljena u headless Blenderu s
+MPFB-om (MakeHuman, CC0; skripte u `lik/tools/model/`), s 52 ARKit izraza lica i istim kosturom od 163 kosti, na malom otoku (~50 m): teren s fotoskeniranim
 slojevima (pijesak, trava, zemlja, stijena), vlati trave, more s valovima i prozirnošću, nebo iz
 HDR fotografije (Poly Haven, CC0), drvo, grmlje, stijene, mol i ognjište.
 Kosa od ~30 000 vlasi (Kajiya-Kay), koža s raspršenjem i mikroreljefom, oči s lakom, GTAO, TRAA.
@@ -27,16 +28,22 @@ Povrh mocapa: noge na neravnom tlu (IK dviju kostiju, tijelo se spusti za niže 
 zavoju, disanje, pogled i glava prate kameru, treptanje, devet emocija lica, osmijeh.
 Kupaći (gornji dio s naramenicama preko ramena do leđne trake + gaćice) je sloj u shaderu kože: rubovi su
 analitički iz položaja u mirovanju, a na ramenima iz poze stajanja (da naramenica u stajanju bude ravna),
-jednolik porub, pletivo; ispod njega je geometrija zaglađena (`lik/swim.js`).
+jednolik porub, pletivo; ispod njega je geometrija zaglađena (`lik/swim.js`). Muški lik ima uske kratke kupaće
+hlačice (pojas, porub i bočna pruga) na isti način.
+Animacije su prenesene na ženski model; za muški (dulje noge, drukčiji omjer bedra i potkoljenice) se pri
+učitavanju prilagode: vodoravni pomaci i brzine razmjerno duljini noge, visina kukova po kadru tako da je niže
+stopalo jednako visoko kao kod nje (referenca `lik/assets/anim_ref.json`), brzina hoda i trčanja iz pomaka
+stopala u osloncu (inače kliže); uz to malo širi stav, podignuto stopalo u zamahu (ne struže) i najmanji
+razmak stopala nakon okreta.
 Stopala: ispravljen nagib stopala iz mocapa i zaključavanje stopala na tlu dok nosi težinu (zakretanje samo
 oko okomice); pri odrazu miruje jastučić stopala (peta se diže oko njega), pri doskoku peta. Stopalo se na tlo postavlja po stvarnim točkama tabana iz mreže (ne po kosti gležnja): ništa ne
 ulazi u tlo i oslonac ne lebdi, prsti se pri odrazu savijaju u zglobu, a kad noga ne dosegne tlo, kukovi se
 malo spuste. Šake i podlaktice ne ulaze u bedra i trup (dijelovi tijela izmjereni iz mreže, ruka se odmakne
 u ramenu), prsti opuštene šake su skupljeni. Provjera se radi mjerenjem mreže (`lik/tools/qa/`).
 Upravljanje: na početku hodaš sam – joystick (do 3/4 hod, dalje trčanje, rub zasvijetli) ili WASD
-(+Shift trčanje). Sve ostalo je u malom izborniku (☰ gore desno): pogled, način (upravljam / sama
-šeta), pokreti i izrazi lica. Kamera iz trećeg lica (prati kukove, ne ulazi u tlo, u hodu ide iza leđa).
-Parametri: `?webgl`, `?lite`, `?hair=N` (broj vlasi, 0 = bez), `?no=ao,aa,bloom,fog,cards,lock,sole,coll`.
+(+Shift trčanje). Sve ostalo je u malom izborniku (☰ gore desno): lik (ona / on, pamti se), pogled,
+način (upravljam / sama šeta), pokreti i izrazi lica. Kamera iz trećeg lica (prati kukove, ne ulazi u tlo, u hodu ide iza leđa).
+Parametri: `?lik=ona|on`, `?webgl`, `?lite`, `?hair=N` (broj vlasi, 0 = bez), `?no=ao,aa,bloom,fog,cards,lock,sole,coll`.
 
 ## Grafika
 

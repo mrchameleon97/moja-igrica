@@ -10,7 +10,7 @@ import {
 	positionWorld, normalize, cross, dot, max, sqrt, pow, mix, smoothstep, clamp, varying, abs, sin, fract, screenCoordinate, frameId, If, Discard
 } from 'three/tsl';
 
-export function buildHair( src, { count = 16000, seg = 10, light } ) {
+export function buildHair( src, { count = 16000, seg = 10, light, colors } ) {
 
 	const g = src.geometry;
 	const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, I = g.index;
@@ -363,8 +363,9 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 
 	} )();
 
-	// boja: tamnija plava u korijenu, svjetlija po duljini, varijacija po vlasi
-	const rootC = vec3( 0.34, 0.2, 0.08 ), midC = vec3( 0.5, 0.33, 0.14 ), tipC = vec3( 0.66, 0.48, 0.25 );
+	// boja: tamnija u korijenu, svjetlija po duljini, varijacija po vlasi (zadano plava)
+	const HC = colors || { root: [ 0.34, 0.2, 0.08 ], mid: [ 0.5, 0.33, 0.14 ], tip: [ 0.66, 0.48, 0.25 ] };
+	const rootC = vec3( ...HC.root ), midC = vec3( ...HC.mid ), tipC = vec3( ...HC.tip );
 	const dRoot = tNode.mul( attribute( 'aLen', 'float' ) ); // udaljenost od korijena u metrima
 	const base = mix( mix( rootC, midC, smoothstep( 0.0, 0.05, dRoot ) ), tipC, smoothstep( 0.15, 0.5, dRoot ) ).mul( mix( 0.7, 1.25, rNode ) );
 
@@ -386,7 +387,7 @@ export function buildHair( src, { count = 16000, seg = 10, light } ) {
 			const diff = sqrt( max( float( 0 ), TL.mul( TL ).oneMinus() ) ).mul( dot( Nn, L ).mul( 0.5 ).add( 0.5 ) );
 			const T1 = normalize( T.add( Nn.mul( - 0.08 ) ) ), T2 = normalize( T.add( Nn.mul( 0.12 ) ) );
 			const h1 = dot( T1, H ), h2 = dot( T2, H );
-			const s1 = pow( sqrt( max( float( 0 ), h1.mul( h1 ).oneMinus() ) ), 220 ).mul( 0.13 );
+			const s1 = pow( sqrt( max( float( 0 ), h1.mul( h1 ).oneMinus() ) ), 220 ).mul( HC.spec ?? 0.13 );
 			const s2 = pow( sqrt( max( float( 0 ), h2.mul( h2 ).oneMinus() ) ), 40 ).mul( 0.22 ).mul( sin( tNode.mul( 37 ).add( rNode.mul( 20 ) ) ).mul( 0.35 ).add( 0.65 ) );
 			const vis = smoothstep( - 0.2, 0.3, dot( Nn, L ) ).mul( 0.7 ).add( 0.3 );
 			return base.mul( diff ).add( vec3( s1 ) ).add( base.mul( s2 ).mul( 2.2 ) ).mul( C ).mul( vis );

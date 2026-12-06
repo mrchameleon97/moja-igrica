@@ -16,6 +16,15 @@ import { loadAnims } from './anim.js';
 import { createIsland, SUN_DIR, CLEARING } from './island.js';
 
 const params = new URLSearchParams( location.search );
+// izbor lika (izbornik ga pamti, ?lik=on|ona ima prednost)
+const LIKOVI = {
+	ona: { glb: 'assets/ona.glb', h: 1.72, suit: 'bikini', hairCol: { root: [ 0.34, 0.2, 0.08 ], mid: [ 0.5, 0.33, 0.14 ], tip: [ 0.66, 0.48, 0.25 ] }, cardCol: [ 0.5, 0.37, 0.2 ], brow: [ 0.36, 0.25, 0.15 ] },
+	on: { glb: 'assets/on.glb', h: 1.83, suit: 'trunks', legSpread: 0.035, swingClear: 0.016, minFeet: 0.16, hairCol: { root: [ 0.016, 0.0095, 0.006 ], mid: [ 0.028, 0.017, 0.01 ], tip: [ 0.042, 0.026, 0.015 ], spec: 0.07 }, cardCol: [ 0.03, 0.019, 0.012 ], brow: [ 0.05, 0.032, 0.02 ] },
+};
+const LIK_ID = LIKOVI[ params.get( 'lik' ) ] ? params.get( 'lik' ) : LIKOVI[ safeGet( 'lik' ) ] ? safeGet( 'lik' ) : 'ona';
+const LIK = LIKOVI[ LIK_ID ];
+if ( params.has( 'spread' ) ) LIK.legSpread = + params.get( 'spread' ); // za provjere
+function safeGet( k ) { try { return localStorage.getItem( k ); } catch ( e ) { return null; } }
 const CAPTURE = params.has( 'capture' );
 const SKIN_BUMP = params.has( 'bump' ) ? + params.get( 'bump' ) : 0.35;
 const $ = id => document.getElementById( id );
@@ -59,7 +68,7 @@ const gl = new GLTFLoader().setMeshoptDecoder( MeshoptDecoder );
 let nLoaded = 0;
 const tick = () => setLoad( 0.05 + 0.6 * Math.min( 1, ++ nLoaded / 26 ) );
 const [ gltf, island, clips ] = await Promise.all( [
-	gl.loadAsync( 'assets/ona.glb' ).then( g => { tick(); return g; } ),
+	gl.loadAsync( LIK.glb ).then( g => { tick(); return g; } ),
 	createIsland( renderer, scene, { onProgress: tick, lite: LITE } ),
 	loadAnims( 'assets/anim' )
 ] );
@@ -69,9 +78,9 @@ setLoad( 0.7, 'Pripremam…' );
 const root = gltf.scene;
 {
 
-	// visina ~1,72 m (MPFB daje nešto nižu figuru)
+	// visina ~1,72 m (ona) / 1,83 m (on); MPFB daje nešto nižu figuru
 	const h0 = new THREE.Box3().setFromObject( root ).max.y;
-	root.scale.setScalar( 1.72 / h0 );
+	root.scale.setScalar( LIK.h / h0 );
 
 }
 scene.add( root );
@@ -93,6 +102,105 @@ root.traverse( o => {
 const bones = {};
 root.traverse( o => { if ( o.isBone ) bones[ o.name ] = o; } );
 root.updateMatrixWorld( true );
+// mocap je prenesen na ženski model. Za drugi model se položaj korijena računa po kadru tako da sredina kukova
+// bude tamo gdje je kod ženskog modela, uvećano omjerom duljina nogu (k): p' = k·(p + Q·hipF) − Q·hip, gdje je Q zakret
+// korijena u kadru, a hip/hipF sredina zglobova kukova u prostoru kosti korijena (kod modela se razlikuju, pa bi
+// samo skaliranje p dalo krivu visinu u pregibu). Brzine hoda se skaliraju s k. Za ženski model k = 1.
+{
+
+	const W = n => bones[ n ].getWorldPosition( new THREE.Vector3() );
+	const leg = ( W( 'upperleg01L' ).distanceTo( W( 'lowerleg01L' ) ) + W( 'lowerleg01L' ).distanceTo( W( 'footL' ) ) ) / root.scale.x;
+	const REF = { leg: 0.82189, hip: new THREE.Vector3( - 0.00015, 0.08661, 0.01986 ) }; // ženski model (ona.glb)
+	const k = leg / REF.leg;
+	if ( Math.abs( k - 1 ) > 0.002 ) {
+
+		const hip = bones.root.worldToLocal( W( 'upperleg01L' ).add( W( 'upperleg01R' ) ).multiplyScalar( 0.5 ) );
+		const q = new THREE.Quaternion(), a = new THREE.Vector3(), b = new THREE.Vector3();
+		for ( const c of Object.values( clips ) ) {
+
+			const v = c.tracks.find( t => t.name === 'root.position' ).values, Q = c.tracks.find( t => t.name === 'root.quaternion' ).values;
+			for ( let i = 0, j = 0; i < v.length; i += 3, j += 4 ) {
+
+				q.fromArray( Q, j );
+				a.copy( REF.hip ).applyQuaternion( q ); b.copy( hip ).applyQuaternion( q );
+				v[ i ] *= k; v[ i + 1 ] = k * ( v[ i + 1 ] + a.y ) - b.y; v[ i + 2 ] *= k; // vodoravno samo omjer (zakret zdjelice bi mijenjao brzinu stopala)
+
+			}
+
+			c.userData = { ...c.userData, speed: c.userData.speed * k };
+
+		}
+
+		// visina po kadru: niži gležanj mora biti jednako visoko (× k) kao kod ženskog modela u istom kadru (anim_ref.json),
+		// inače stopalo u stajanju lebdi ili u hodu zapinje (omjer bedra i potkoljenice nije isti); razlika se zagladi
+		const ref = await fetch( 'assets/anim_ref.json' ).then( r => r.json() ).catch( () => null );
+		if ( ref ) {
+
+			const saved = Object.values( bones ).map( b => [ b, b.position.clone(), b.quaternion.clone() ] );
+			const y0 = W( 'footL' ).y, fL = bones.footL, fR = bones.footR, p = new THREE.Vector3();
+			for ( const [ n, c ] of Object.entries( clips ) ) {
+
+				const R = ref.clips[ n ], N = c.userData.frames;
+				if ( ! R || R.length !== N ) continue;
+				const mx = new THREE.AnimationMixer( root ), ac = mx.clipAction( c ), d = new Float32Array( N );
+				ac.play();
+				for ( let i = 0; i < N; i ++ ) {
+
+					mx.setTime( i / 30 );
+					fL.updateWorldMatrix( true, false ); fR.updateWorldMatrix( true, false );
+					const low = Math.min( p.setFromMatrixPosition( fL.matrixWorld ).y, p.setFromMatrixPosition( fR.matrixWorld ).y ) - y0;
+					d[ i ] = k * R[ i ] / 10000 - low / root.scale.x;
+
+				}
+
+				ac.stop(); mx.uncacheRoot( root );
+				const v = c.tracks.find( t => t.name === 'root.position' ).values, loop = c.userData.loop;
+				for ( let i = 0; i < v.length / 3; i ++ ) {
+
+					let sum = 0, w = 0;
+					for ( let o = - 3; o <= 3; o ++ ) { let j = i + o; if ( loop ) j = ( ( j % N ) + N ) % N; else if ( j < 0 || j >= N ) continue; const g = 4 - Math.abs( o ); sum += d[ j ] * g; w += g; }
+					v[ i * 3 + 1 ] += sum / w;
+
+				}
+
+			}
+
+			// brzina hoda i trčanja: stopalo u osloncu mora mirovati, pa se brzina mjeri iz njegova pomaka unatrag
+			// (medijan po kadrovima dodira) i usporedi s istom mjerom na ženskom modelu (STANCE)
+			const STANCE = { walk: 1.17295, run: 2.53339 }, q = new THREE.Vector3();
+			for ( const n of [ 'walk', 'run' ] ) {
+
+				const c = clips[ n ], N = c.userData.frames, mx = new THREE.AnimationMixer( root ), ac = mx.clipAction( c ), P = [], dz = [];
+				ac.play();
+				for ( let i = 0; i <= N; i ++ ) {
+
+					mx.setTime( i / 30 );
+					fL.updateWorldMatrix( true, false ); fR.updateWorldMatrix( true, false );
+					P.push( [ p.setFromMatrixPosition( fL.matrixWorld ).clone(), q.setFromMatrixPosition( fR.matrixWorld ).clone() ] );
+
+				}
+
+				ac.stop(); mx.uncacheRoot( root );
+				for ( let i = 0; i < N; i ++ ) {
+
+					const s = P[ i ][ 0 ].y < P[ i ][ 1 ].y ? 0 : 1;
+					if ( P[ i ][ s ].y < y0 + 0.01 && P[ i + 1 ][ s ].y < y0 + 0.01 ) dz.push( - ( P[ i + 1 ][ s ].z - P[ i ][ s ].z ) * 30 / root.scale.x );
+
+				}
+
+				dz.sort( ( a, b ) => a - b );
+				if ( dz.length > 4 ) c.userData = { ...c.userData, speed: c.userData.speed / k * dz[ dz.length >> 1 ] / STANCE[ n ] };
+
+			}
+
+			for ( const [ b, pp, q ] of saved ) { b.position.copy( pp ); b.quaternion.copy( q ); }
+			root.updateMatrixWorld( true );
+
+		}
+
+	}
+
+}
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion(), _pq = new THREE.Quaternion();
 function aim( bone, tip, dir, amount = 1 ) {
 
@@ -201,7 +309,7 @@ for ( const n of [ 'neck01', 'neck02', 'head', 'eyeL', 'eyeR' ] ) fwdLocal[ n ] 
 const skinKeyDir = uniform( new THREE.Vector3( 0.5, 0.6, 0.6 ).normalize() ), skinRimDir = uniform( new THREE.Vector3( - 0.5, 0.5, - 0.6 ).normalize() );
 const skinKeyCol = uniform( new THREE.Color( 1, 0.93, 0.87 ).multiplyScalar( 4.6 ) ), skinRimCol = uniform( new THREE.Color( 0.8, 0.88, 1 ).multiplyScalar( 2.6 ) );
 const faceMask = buildFaceMask( meshes.Human, bones.eyeL.getWorldPosition( new THREE.Vector3() ).y );
-prepareSwimsuit( meshes.Human, root, clips.idle );
+prepareSwimsuit( meshes.Human, root, clips.idle, LIK.suit );
 function physical( src, extra ) {
 
 	const m = new THREE.MeshPhysicalNodeMaterial( { map: src.map, normalMap: src.normalMap || null, side: src.side } );
@@ -228,7 +336,7 @@ for ( const [ name, o ] of Object.entries( meshes ) ) {
 		alb = alb.mul( mix( vec3( 1.02, 0.97, 0.96 ), vec3( 0.97, 1.0, 1.01 ), mottle ) );
 		alb = mix( alb, alb.mul( vec3( 1.05, 0.86, 0.86 ) ), lips.mul( 0.5 ) );
 		// kupaći kostim: tamnoplava elastična tkanina (pletivo iz šuma) s tankim bijelim obrubom
-		const suit = swimsuitNodes(), S = suit.mask;
+		const suit = swimsuitNodes( LIK.suit ), S = suit.mask;
 		const knit = mx_noise_float( vec3( uv().mul( 1400 ), 9 ) ).mul( 0.5 ).add( 0.5 );
 		const fabric = mix( vec3( 0.014, 0.05, 0.11 ), vec3( 0.8, 0.8, 0.78 ), suit.trim ).mul( knit.mul( 0.16 ).add( 0.92 ) );
 		m.colorNode = mix( alb, fabric, S );
@@ -267,16 +375,16 @@ for ( const [ name, o ] of Object.entries( meshes ) ) {
 		// obrve tamnoplave, trepavice tamne; oblik iz alfe teksture
 		const lash = n.includes( 'lash' );
 		const m = new THREE.MeshPhysicalNodeMaterial( { roughness: 0.55, alphaHash: true, side: THREE.DoubleSide, specularIntensity: 0.3 } );
-		m.colorNode = lash ? vec3( 0.035, 0.025, 0.02 ) : vec3( 0.36, 0.25, 0.15 ).mul( texture( src.map ).r.mul( 2.5 ).add( 0.55 ) );
+		m.colorNode = lash ? vec3( 0.035, 0.025, 0.02 ) : vec3( ...LIK.brow ).mul( texture( src.map ).r.mul( 2.5 ).add( 0.55 ) );
 		m.opacityNode = texture( src.map ).a.mul( lash ? 1.2 : 0.85 );
 		o.material = m;
 		o.castShadow = false;
 
-	} else if ( /long01|ponytail|hair|bob/.test( n ) ) {
+	} else if ( /long01|ponytail|hair|bob|short0/.test( n ) ) {
 
 		// kartice kose ostaju kao tamni "podsloj" ispod vlasi (da se ne vidi tjeme) i bacaju sjenu
 		const m = physical( src, { roughness: 0.6, alphaHash: true, side: THREE.DoubleSide, specularIntensity: 0.15 } );
-		m.colorNode = vec3( 0.5, 0.37, 0.2 ).mul( texture( src.map ).rgb.dot( vec3( 0.3, 0.55, 0.15 ) ).mul( 1.6 ) );
+		m.colorNode = vec3( ...LIK.cardCol ).mul( texture( src.map ).rgb.dot( vec3( 0.3, 0.55, 0.15 ) ).mul( 1.6 ) );
 		m.opacityNode = texture( src.map ).a;
 		o.material = m;
 
@@ -329,8 +437,8 @@ skinRimCol.value.set( 0.7, 0.82, 1 ).multiplyScalar( 0.9 );
 
 // --- kosa iz pramenova
 const hairN = params.has( 'hair' ) ? + params.get( 'hair' ) : 30000;
-const hairCards = Object.values( meshes ).find( o => /long01|ponytail|hair|bob/i.test( o.name ) );
-const hair = hairN > 0 ? buildHair( hairCards, { count: hairN, seg: 12, light: { key, rim } } ) : null;
+const hairCards = Object.values( meshes ).find( o => /long01|ponytail|hair|bob|short0/i.test( o.name ) );
+const hair = hairN > 0 ? buildHair( hairCards, { count: hairN, seg: 12, light: { key, rim }, colors: LIK.hairCol } ) : null;
 if ( hair ) {
 
 	hair.keyCol.value.copy( island.sunColor ).multiplyScalar( key.intensity * 0.6 );
@@ -405,6 +513,29 @@ function setMode( auto ) {
 	$( 'vWalk' ).classList.toggle( 'on', ! auto );
 	$( 'joy' ).classList.toggle( 'hidden', auto );
 	if ( cam.goal.dist < 2 ) setView( 'full' );
+
+}
+
+// izbor lika: zapamti i učitaj stranicu iznova s drugim likom (sve se priprema iz modela pri učitavanju)
+document.querySelectorAll( '#lik button' ).forEach( b => {
+
+	b.classList.toggle( 'on', b.dataset.l === LIK_ID );
+	b.onclick = () => {
+
+		if ( b.dataset.l === LIK_ID ) { openMenu( false ); return; }
+		try { localStorage.setItem( 'lik', b.dataset.l ); } catch ( e ) { /* privatni način: samo URL */ }
+		const q = new URLSearchParams( location.search ); q.set( 'lik', b.dataset.l );
+		location.search = q.toString();
+
+	};
+
+} );
+// tekstovi u muškom rodu
+if ( LIK_ID === 'on' ) {
+
+	$( 'vAuto' ).textContent = '🚶‍♂️ Sam šeta';
+	const T = { bow: '🙇‍♂️ Naklon', dance: '🕺 Pleši' };
+	document.querySelectorAll( '#act button' ).forEach( b => { if ( T[ b.dataset.a ] ) b.textContent = T[ b.dataset.a ]; } );
 
 }
 
@@ -1006,6 +1137,8 @@ function animate( dt ) {
 	A.lean += ( THREE.MathUtils.clamp( - ch.turn * ch.speed * 0.045, - 0.2, 0.2 ) - A.lean ) * ( 1 - Math.exp( - dt * 6 ) );
 	worldRot( 'root', Zh, A.lean );
 	worldRot( 'spine03', Zh, - A.lean * 0.4 );
+	// širi stav (muški lik: deblja bedra i listovi, a glumica hoda gotovo po crti)
+	if ( LIK.legSpread ) { worldRot( 'upperleg01L', Zh, LIK.legSpread ); worldRot( 'upperleg01R', Zh, - LIK.legSpread ); }
 
 	// disanje (aditivno na mocap)
 	const br = Math.sin( t * 1.6 ) * ( 1 - Math.min( 1, ch.speed ) * 0.5 );
@@ -1075,13 +1208,25 @@ function animate( dt ) {
 			f.pos.lerpVectors( _fb, f.pos, f.w );
 			if ( f.w < 0.05 ) f.yaw = yaw;
 			f.planted = true; pv.on = false;
+			// najmanji razmak od drugog stopala koje stoji (veća stopala bi se inače preklopila nakon okreta u mjestu)
+			const o = feet[ s === 'L' ? 'R' : 'L' ];
+			if ( LIK.minFeet && o.planted ) {
+
+				_fb.subVectors( f.pos, o.pos ).setY( 0 );
+				const d = _fb.length();
+				if ( d < LIK.minFeet ) f.pos.addScaledVector( Xh, ( s === 'L' ? 1 : - 1 ) * ( LIK.minFeet - d ) );
+
+			}
 
 		}
 
 		// zaključano mjesto predaleko od animacije (miješanje, okret): polako se povuče za njom
 		_fb.subVectors( f.pos, _fa ); if ( _fb.length() > 0.18 ) f.pos.copy( _fa ).add( _fb.setLength( 0.18 ) );
 		// otpusti i kad bi noga do zaključane točke morala biti potpuno ispružena (inače stopalo lebdi)
-		const reach = hip.distanceTo( f.pos ) > LEGLEN - 0.002;
+		// u jednokratnom pokretu (stoji na mjestu) noga koja je tek malo prekratka ne otpušta stopalo, nego se spuste kukovi
+		const over = hip.distanceTo( f.pos ) - ( LEGLEN - 0.002 ), still = down && ( ( emote.name && emote.w > 0.3 ) || ( ch.speed < 0.05 && Math.abs( ch.turn ) < 0.2 ) );
+		const reach = over > ( still ? 0.012 : 0 );
+		if ( still && f.planted && over > 0 && ! reach ) hipNeed = Math.max( hipNeed, over );
 		if ( f.planted && ( ! down || reach ) ) {
 
 			f.planted = false; pv.w = 0;
@@ -1096,6 +1241,14 @@ function animate( dt ) {
 		if ( ! pv.on && ! f.planted ) pv.w *= Math.exp( - dt * 12 );
 		f.w += ( ( f.planted ? 1 : 0 ) - f.w ) * ( 1 - Math.exp( - dt * ( f.planted ? 30 : 16 ) ) );
 		if ( LOCK_OFF ) f.w = 0;
+		// zamah: stopalo koje se brzo giba naprijed ne smije strugati po tlu (muški model: dulje stopalo, niži zamah)
+		if ( LIK.swingClear && ! f.planted && ! pv.on ) {
+
+			const sw = THREE.MathUtils.smoothstep( v, 0.5, 1.2 ) * ( 1 - f.w ) * ( 1 - pv.w );
+			if ( hLow < LIK.swingClear ) _fa.y += ( LIK.swingClear - hLow ) * sw;
+
+		}
+
 		legIK( s, _fa.addScaledVector( pv.o, pv.w ).lerp( f.pos, f.w ) );
 		if ( f.w > 0.01 ) {
 

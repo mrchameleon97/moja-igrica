@@ -1,0 +1,15 @@
+{
+ "chin-prominent-incr": 0.25,
+ "chin-width-incr": 0.15,
+ "head-fat-decr": 0.35,
+ "neck-scale-horiz-incr": 0.15,
+ "l-cheek-volume-decr": 0.3,
+ "r-cheek-volume-decr": 0.3,
+ "l-cheek-bones-incr": 0.2,
+ "r-cheek-bones-incr": 0.2,
+ "nose-hump-decr": 0.3,
+ "l-eye-bag-decr": 0.4,
+ "r-eye-bag-decr": 0.4,
+ "stomach-pregnant-decr": 0.5,
+ "measure-waist-circ-decr": 0.25
+}

@@ -5,7 +5,7 @@ const fs = require( 'fs' );
 	const b = await chromium.launch( { args: [ '--use-angle=swiftshader', '--enable-unsafe-swiftshader' ] } );
 	const p = await b.newPage( { viewport: { width: 200, height: 200 } } );
 	p.on( 'pageerror', e => console.log( 'pageerror', e.message ) );
-	await p.goto( 'http://localhost:8766/lik/?capture&webgl&no=aa,ao,bloom&hair=0' );
+	await p.goto( process.env.URL || 'http://localhost:8766/lik/?capture&webgl&no=aa,ao,bloom&hair=0' );
 	await p.waitForFunction( () => document.getElementById( 'loading' ).classList.contains( 'hidden' ), null, { timeout: 400000 } );
 	const r = await p.evaluate( () => {
 		const L = window.__lik, T = L.THREE;

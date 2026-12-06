@@ -19,7 +19,7 @@ const params = new URLSearchParams( location.search );
 // izbor lika (izbornik ga pamti, ?lik=on|ona ima prednost)
 const LIKOVI = {
 	ona: { glb: 'assets/ona.glb', h: 1.72, suit: 'bikini', hairCol: { root: [ 0.34, 0.2, 0.08 ], mid: [ 0.5, 0.33, 0.14 ], tip: [ 0.66, 0.48, 0.25 ] }, cardCol: [ 0.5, 0.37, 0.2 ], brow: [ 0.36, 0.25, 0.15 ] },
-	on: { glb: 'assets/on.glb', h: 1.83, suit: 'trunks', legSpread: 0.035, swingClear: 0.016, minFeet: 0.16, hairCol: { root: [ 0.016, 0.0095, 0.006 ], mid: [ 0.028, 0.017, 0.01 ], tip: [ 0.042, 0.026, 0.015 ], spec: 0.07 }, cardCol: [ 0.03, 0.019, 0.012 ], brow: [ 0.05, 0.032, 0.02 ] },
+	on: { glb: 'assets/on.glb', h: 1.83, suit: 'trunks', legSpread: 0.058, armSpread: 0.09, swingClear: 0.016, minFeet: 0.16, hairCol: { root: [ 0.016, 0.0095, 0.006 ], mid: [ 0.028, 0.017, 0.01 ], tip: [ 0.042, 0.026, 0.015 ], spec: 0.07 }, cardCol: [ 0.03, 0.019, 0.012 ], brow: [ 0.05, 0.032, 0.02 ] },
 };
 const LIK_ID = LIKOVI[ params.get( 'lik' ) ] ? params.get( 'lik' ) : LIKOVI[ safeGet( 'lik' ) ] ? safeGet( 'lik' ) : 'ona';
 const LIK = LIKOVI[ LIK_ID ];
@@ -198,6 +198,25 @@ root.updateMatrixWorld( true );
 						}
 
 					}
+
+				}
+
+			}
+
+			// hod i trčanje: manje njihanja kukovima (bočni pomak i zakret zdjelice) – ženski stil hoda
+			for ( const n of [ 'walk', 'run' ] ) {
+
+				const c = clips[ n ], Q = c.tracks.find( t => t.name === 'root.quaternion' ).values, P = c.tracks.find( t => t.name === 'root.position' ).values;
+				const m = new THREE.Quaternion( 0, 0, 0, 0 ), q = new THREE.Quaternion(), q0 = new THREE.Quaternion().fromArray( Q, 0 ), I = new THREE.Quaternion();
+				let mx = 0;
+				for ( let i = 0; i < Q.length / 4; i ++ ) { q.fromArray( Q, i * 4 ); const sg = q.dot( q0 ) < 0 ? - 1 : 1; m.x += q.x * sg; m.y += q.y * sg; m.z += q.z * sg; m.w += q.w * sg; mx += P[ i * 3 ]; }
+				m.normalize(); mx /= Q.length / 4;
+				const mi = m.clone().invert();
+				for ( let i = 0; i < Q.length / 4; i ++ ) {
+
+					q.fromArray( Q, i * 4 ).premultiply( mi );
+					I.identity().slerp( q, 0.65 ).premultiply( m ).toArray( Q, i * 4 );
+					P[ i * 3 ] = mx + ( P[ i * 3 ] - mx ) * 0.6;
 
 				}
 
@@ -1206,9 +1225,17 @@ function animate( dt ) {
 	// širi stav (muški lik: deblja bedra i listovi, a glumica hoda gotovo po crti)
 	if ( LIK.legSpread ) {
 
-		// u stajanju malo širi stav nego u hodu (muški model: uži kukovi u odnosu na ramena nego kod nje)
-		const sp = LIK.legSpread * THREE.MathUtils.lerp( 1.6, 1, Math.min( 1, ch.speed / 0.6 ) );
+		// širi stav i korak (bedra su preuzela njezin kut prema unutra; muškarac hoda s razmaknutim stopalima)
+		const sp = LIK.legSpread;
 		worldRot( 'upperleg01L', Zh, sp ); worldRot( 'upperleg01R', Zh, - sp );
+
+	}
+
+	if ( LIK.armSpread ) {
+
+		// u hodu ruke njišu uz tijelo, a ne prema sredini (šira ramena i trup nego kod nje)
+		const sa = LIK.armSpread * Math.min( 1, ch.speed / 0.6 ) * ( 1 - ( emote.name ? emote.w : 0 ) );
+		worldRot( 'upperarm01L', Zh, sa ); worldRot( 'upperarm01R', Zh, - sa );
 
 	}
 
